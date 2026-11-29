@@ -274,8 +274,12 @@ memory. The engine dispatches to assembly already inside the signed binary and
 builds only an array of pointers to it. Worth re-running before each
 submission: it is a factual claim a reviewer can test.
 
-**If rejected:** host pinned, dated mirrors for App Store builds. One to two
-weeks plus ongoing hosting.
+**If rejected:** follow [app_store_appeal.md](app_store_appeal.md), written
+2026-11-29 after Apple removed Open Minis, an iSH-based app, over executable
+code. It has a Resolution Center reply, an App Review Board appeal, and the
+fallback the maintainer chose: bundled-only emulation, where the App Store build
+runs only the programs the app ships. Pinned, dated mirrors, the plan before that,
+would not answer this concern, because the code a user downloads would still run.
 
 ### NSAllowsArbitraryLoads (new, 2026-11-14)
 

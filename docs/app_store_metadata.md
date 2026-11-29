@@ -181,6 +181,24 @@ of the description's last line, from before the repository was renamed on
 `emkey1/emkey1.github.io` forwards the old Pages paths. Enter these forms with
 the next version.
 
+## What's New in 1.3.1 (4000 characters)
+
+Drafted 2026-11-29 for 568, **not sent**; show it to the user first. It goes on
+the 1.3.1 version in App Store Connect, beside the three tips that version
+submits. Plain text, as the field shows no Markdown.
+
+```
+Thank you for trying AOK-Workstation. This update fixes problems found in 1.3:
+
+• iPhone: the Create Your Account question at first launch now shows its Create button. It is a sheet now, with both buttons always in view.
+• iPad: Suspend and Exit no longer crashes the app after the session is saved.
+• /dev/clipboard returns all of a text with accents, CJK characters or emoji, not just its beginning.
+• A failed filesystem import or export no longer leaks memory.
+• Dragging a Workspace shortcut below the last row puts it at the end.
+
+New: Settings > Leave a Tip, if you would like to support development. A tip unlocks nothing; every feature stays free.
+```
+
 ## Support URL
 
 ```

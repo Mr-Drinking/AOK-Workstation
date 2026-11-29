@@ -4,6 +4,8 @@
 
 AOK-Workstation 是 [ish-app/ish](https://github.com/ish-app/ish) 的一个分支（fork），在此基础上添加了用于日常开发的产品、工具链和平台相关改动。
 
+App Store: https://apps.apple.com/app/aok-workstation/id1551507561
+
 Testflight: https://testflight.apple.com/join/X1flyiqE
 
 AOK VM，姊妹应用（完整的虚拟机：基于 QEMU 与 AOK gadget 引擎的 UTM SE 分支）：TestFlight https://testflight.apple.com/join/wzDUq3rP

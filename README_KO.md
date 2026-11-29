@@ -5,6 +5,8 @@
 
 AOK-Workstation은 [ish-app/ish](https://github.com/ish-app/ish)의 포크로, 이 트리에서의 일상적인 개발을 위한 자체 제품, 툴링, 플랫폼 변경 사항을 포함하고 있습니다.
 
+App Store: https://apps.apple.com/app/aok-workstation/id1551507561
+
 Testflight: https://testflight.apple.com/join/X1flyiqE
 
 AOK VM, 자매 앱(완전한 가상 머신: QEMU 와 AOK gadget 엔진으로 만든 UTM SE 포크): TestFlight https://testflight.apple.com/join/wzDUq3rP

@@ -146,6 +146,12 @@ filesystems, with the build number to quote when asking for it. A third,
 component built into the app with its licence texts in full, searchable by
 name or licence.
 
+## Tips
+
+**Leave a Tip** in Settings (from 568) offers three tips for the developer, as
+In-App Purchases paid through your Apple Account. A tip unlocks nothing: every
+feature is free, with or without one.
+
 ## The rest of this documentation set
 
 Everything under `/AOK/docs`, in the order most people want it. Two thirds of

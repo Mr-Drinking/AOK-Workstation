@@ -2,6 +2,8 @@
 
 AOK-Workstation is a fork of [ish-app/ish](https://github.com/ish-app/ish) with local product, tooling, and platform changes for day-to-day development on this tree.
 
+App Store: https://apps.apple.com/app/aok-workstation/id1551507561
+
 Testflight: https://testflight.apple.com/join/X1flyiqE
 
 AOK VM, the sibling app (a full virtual machine: a fork of UTM SE built around QEMU with the AOK gadget engine): TestFlight https://testflight.apple.com/join/wzDUq3rP

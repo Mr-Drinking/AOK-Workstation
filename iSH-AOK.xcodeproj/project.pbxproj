@@ -191,6 +191,7 @@
 		AA1CE0CE2F0B000000000001 /* LicencesViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = AA1CE0CE2F0B000000000002 /* LicencesViewController.m */; };
 		AA71B0AA2F2F000000000001 /* TipJar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA71B0AA2F2F000000000002 /* TipJar.swift */; };
 		AA71B0AA2F2F000000000003 /* TipJarViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = AA71B0AA2F2F000000000004 /* TipJarViewController.m */; };
+		AA71B0AB2F30000000000001 /* NativeUserForm.m in Sources */ = {isa = PBXBuildFile; fileRef = AA71B0AB2F30000000000002 /* NativeUserForm.m */; };
 		AA71B0AA2F2F000000000007 /* TipJar.storekit in Resources */ = {isa = PBXBuildFile; fileRef = AA71B0AA2F2F000000000006 /* TipJar.storekit */; };
 		AA71B0AA2F2F000000000008 /* TipJarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA71B0AA2F2F000000000009 /* TipJarTests.swift */; };
 		AA1CE0CE2F0B000000000004 /* Licences.json in Resources */ = {isa = PBXBuildFile; fileRef = AA1CE0CE2F0B000000000005 /* Licences.json */; };
@@ -796,6 +797,8 @@
 		AA71B0AA2F2F000000000002 /* TipJar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TipJar.swift; sourceTree = "<group>"; };
 		AA71B0AA2F2F000000000005 /* TipJarViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TipJarViewController.h; sourceTree = "<group>"; };
 		AA71B0AA2F2F000000000004 /* TipJarViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TipJarViewController.m; sourceTree = "<group>"; };
+		AA71B0AB2F30000000000003 /* NativeUserForm.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeUserForm.h; sourceTree = "<group>"; };
+		AA71B0AB2F30000000000002 /* NativeUserForm.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NativeUserForm.m; sourceTree = "<group>"; };
 		AA71B0AA2F2F000000000006 /* TipJar.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = TipJar.storekit; sourceTree = "<group>"; };
 		AA1CE0CE2F0B000000000005 /* Licences.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Licences.json; sourceTree = "<group>"; };
 		BBFB557A215878C600DFE6DE /* UIApplication+OpenURL.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "UIApplication+OpenURL.h"; sourceTree = "<group>"; };
@@ -1514,6 +1517,8 @@
 				AA1CE0CE2F0B000000000005 /* Licences.json */,
 				AA71B0AA2F2F000000000005 /* TipJarViewController.h */,
 				AA71B0AA2F2F000000000004 /* TipJarViewController.m */,
+				AA71B0AB2F30000000000003 /* NativeUserForm.h */,
+				AA71B0AB2F30000000000002 /* NativeUserForm.m */,
 				AA71B0AA2F2F000000000002 /* TipJar.swift */,
 				AA71B0AA2F2F000000000006 /* TipJar.storekit */,
 				222FF3C6D16AAB7D6D90E559 /* LLMChatInternal.h */,
@@ -2326,6 +2331,7 @@
 				BB28C7A626896B1F00BDC834 /* AboutViewController.m in Sources */,
 				AA1CE0CE2F0B000000000001 /* LicencesViewController.m in Sources */,
 				AA71B0AA2F2F000000000003 /* TipJarViewController.m in Sources */,
+				AA71B0AB2F30000000000001 /* NativeUserForm.m in Sources */,
 				9BB992DCCE1343B81D71A938 /* LLMChatSupport.m in Sources */,
 				086DF4AE2BCA3731D05CF391 /* LLMChatTools.m in Sources */,
 				69D530C0057201B5AB1A590F /* LLMChatPermissions.m in Sources */,

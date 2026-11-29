@@ -32,7 +32,9 @@
 //    suspend-exit                 Suspend: save the session and exit
 //    menu-save                    the root menu's Save Session, prompts and all
 //    tap <title>                  press the button of the alert on screen whose
-//                                 title starts with <title> (the resume picker)
+//                                 title starts with <title> (the resume picker);
+//                                 here and below, the account form (Create Your
+//                                 Account, Add a User) counts as an alert
 //    add-user                     open the Add a User sheet, as Settings' row does
 //    fill <n> <text>              set text field n of the alert on screen
 //    alert                        the alert on screen: its title and message
@@ -67,6 +69,7 @@
 #import "Terminal.h"
 #import "SceneDelegate.h"
 #import "AppDelegate.h"
+#import "NativeUserForm.h"
 #import "DisplayViewController.h"
 #import "LLMChatAgent.h"
 #import "LLMChatInternal.h"
@@ -277,6 +280,26 @@ static DisplayViewController *ISHWorkspaceTestFindDisplay(UIViewController *vc) 
     return ISHWorkspaceTestFindDisplay(vc.presentedViewController);
 }
 
+// The native-account form (Create Your Account, Add a User) on top of any
+// window, or nil. The tap, fill, alert and add-user verbs drove those as
+// alerts, and treat the form as one.
+static ISHNativeUserForm *ISHWorkspaceTestTopForm(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class])
+            continue;
+        for (UIWindow *window in ((UIWindowScene *) scene).windows) {
+            UIViewController *top = window.rootViewController;
+            while (top.presentedViewController != nil)
+                top = top.presentedViewController;
+            if ([top isKindOfClass:UINavigationController.class])
+                top = ((UINavigationController *) top).topViewController;
+            if ([top isKindOfClass:ISHNativeUserForm.class])
+                return (ISHNativeUserForm *) top;
+        }
+    }
+    return nil;
+}
+
 // The alert on top of any window, or nil.
 static UIAlertController *ISHWorkspaceTestTopAlert(void) {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -414,6 +437,13 @@ static void ISHWorkspaceTestRun(NSString *line) {
     }
     if ([verb isEqualToString:@"tap"] && args.count >= 1) {
         NSString *title = [args componentsJoinedByString:@" "];
+        ISHNativeUserForm *form = ISHWorkspaceTestTopForm();
+        if (form != nil) {
+            BOOL pressed = [form pressButtonWithTitlePrefix:title];
+            answer(pressed, pressed ? nil : [@"no such button; have: "
+                                             stringByAppendingString:[form.buttonTitles componentsJoinedByString:@" | "]]);
+            return;
+        }
         UIAlertController *alert = ISHWorkspaceTestTopAlert();
         for (UIAlertAction *action in alert.actions) {
             if (![action.title hasPrefix:title])
@@ -457,23 +487,27 @@ static void ISHWorkspaceTestRun(NSString *line) {
             NSLog(@"workspace-test: add-user completion added=%d", added);
         }];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (NSEC_PER_SEC / 2)), dispatch_get_main_queue(), ^{
-            UIAlertController *alert = ISHWorkspaceTestTopAlert();
-            answer(alert != nil, alert != nil ? nil : @"no sheet came up (is the booted root native?)");
+            BOOL up = ISHWorkspaceTestTopForm() != nil;
+            answer(up, up ? nil : @"no sheet came up (is the booted root native?)");
         });
         return;
     }
     if ([verb isEqualToString:@"fill"] && args.count >= 1) {
-        // fill <field index> [text]: set a text field of the alert on screen.
-        UIAlertController *alert = ISHWorkspaceTestTopAlert();
+        // fill <field index> [text]: set a text field of the alert or
+        // account form on screen.
+        ISHNativeUserForm *form = ISHWorkspaceTestTopForm();
+        UIAlertController *alert = form == nil ? ISHWorkspaceTestTopAlert() : nil;
+        NSArray<UITextField *> *fields = form != nil ? form.textFields : alert.textFields;
         NSInteger index = args[0].integerValue;
-        if (alert == nil || index < 0 || index >= (NSInteger) alert.textFields.count) {
-            answer(NO, alert == nil ? @"no alert on screen" : @"no such field");
+        if ((form == nil && alert == nil) || index < 0 || index >= (NSInteger) fields.count) {
+            answer(NO, form == nil && alert == nil ? @"no alert on screen" : @"no such field");
             return;
         }
         NSString *text = [[args subarrayWithRange:NSMakeRange(1, args.count - 1)] componentsJoinedByString:@" "];
-        alert.textFields[index].text = ISHWorkspaceTestDecode(text);
-        ISHWorkspaceTestWriteResult(seq, @{@"ok": @YES, @"title": alert.title ?: @"",
-                                           @"message": alert.message ?: @""});
+        fields[index].text = ISHWorkspaceTestDecode(text);
+        NSString *title = form != nil ? form.title : alert.title;
+        NSString *message = form != nil ? form.displayedMessage : alert.message;
+        ISHWorkspaceTestWriteResult(seq, @{@"ok": @YES, @"title": title ?: @"", @"message": message ?: @""});
         return;
     }
     if ([verb isEqualToString:@"wayland-full-screen"]) {
@@ -506,7 +540,14 @@ static void ISHWorkspaceTestRun(NSString *line) {
         return;
     }
     if ([verb isEqualToString:@"alert"]) {
-        // The alert on screen, if any: what a re-presented sheet's error says.
+        // The alert or account form on screen, if any: what a rejected
+        // account's error says.
+        ISHNativeUserForm *form = ISHWorkspaceTestTopForm();
+        if (form != nil) {
+            ISHWorkspaceTestWriteResult(seq, @{@"ok": @YES, @"alert": @YES, @"title": form.title ?: @"",
+                                               @"message": form.displayedMessage ?: @""});
+            return;
+        }
         UIAlertController *alert = ISHWorkspaceTestTopAlert();
         ISHWorkspaceTestWriteResult(seq, alert == nil ? @{@"ok": @YES, @"alert": @NO}
                                                      : @{@"ok": @YES, @"alert": @YES, @"title": alert.title ?: @"",

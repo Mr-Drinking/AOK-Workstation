@@ -44,6 +44,7 @@
 #import "Terminal.h"
 #import "TerminalViewController.h"
 #import "TipJarViewController.h"
+#import "NativeUserForm.h"
 #include "kernel/checkpoint.h"
 #include "kernel/BatteryStatus.h"
 #import "UserPreferences.h"
@@ -591,25 +592,22 @@ static BOOL ISHNativeRootNeedsUserPrompt(void) {
     return needs;
 }
 
-// The name and two password fields both sheets ask for.
-static void ISHAddNativeUserFields(UIAlertController *alert) {
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = NSLocalizedString(@"user name", @"Create Your Account field placeholder");
-        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-        field.spellCheckingType = UITextSpellCheckingTypeNo;
-        field.textContentType = UITextContentTypeUsername;
-    }];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = NSLocalizedString(@"password (optional)", @"Create Your Account field placeholder");
-        field.secureTextEntry = YES;
-        field.textContentType = UITextContentTypeNewPassword;
-    }];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = NSLocalizedString(@"password again", @"Create Your Account field placeholder");
-        field.secureTextEntry = YES;
-        field.textContentType = UITextContentTypeNewPassword;
-    }];
+// The name and two password fields both forms ask for (NativeUserForm.h).
+static void ISHConfigureNativeUserFields(NSArray<UITextField *> *fields) {
+    UITextField *name = fields[0];
+    name.placeholder = NSLocalizedString(@"user name", @"Create Your Account field placeholder");
+    name.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    name.autocorrectionType = UITextAutocorrectionTypeNo;
+    name.spellCheckingType = UITextSpellCheckingTypeNo;
+    name.textContentType = UITextContentTypeUsername;
+    UITextField *password = fields[1];
+    password.placeholder = NSLocalizedString(@"password (optional)", @"Create Your Account field placeholder");
+    password.secureTextEntry = YES;
+    password.textContentType = UITextContentTypeNewPassword;
+    UITextField *again = fields[2];
+    again.placeholder = NSLocalizedString(@"password again", @"Create Your Account field placeholder");
+    again.secureTextEntry = YES;
+    again.textContentType = UITextContentTypeNewPassword;
 }
 
 // A ~/.ssh another root saved for this login name (/AOK/tools/ssh-stash.sh),
@@ -641,11 +639,8 @@ static void ISHRestoreStashedSsh(NSString *name) {
 // Creates the account the fields describe (native_root_add_user: the groups,
 // sudo, the shell and the home directory). nil when it was made, or what to
 // tell the user when it was not.
-static NSString *ISHCreateNativeUserFromFields(UIAlertController *shown) {
-    NSString *name = [shown.textFields[0].text
-        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
-    NSString *password = shown.textFields[1].text ?: @"";
-    NSString *again = shown.textFields[2].text ?: @"";
+static NSString *ISHCreateNativeUserFromFields(NSString *typedName, NSString *password, NSString *again) {
+    NSString *name = [typedName stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
     if (![password isEqualToString:again])
         return NSLocalizedString(@"The two passwords were different.", @"Create Your Account error");
     __block int err = 0;
@@ -671,7 +666,7 @@ static NSString *ISHCreateNativeUserFromFields(UIAlertController *shown) {
     return nil;
 }
 
-static void ISHPresentNativeUserPrompt(int attempt, NSString *problem) {
+static void ISHPresentNativeUserPrompt(int attempt) {
     if (ISHGuestHalted() || !ISHNativeRootNeedsUserPrompt())
         return;
     UIViewController *host = ISHActivePresentationViewController();
@@ -682,7 +677,7 @@ static void ISHPresentNativeUserPrompt(int attempt, NSString *problem) {
         if (attempt < 120) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (0.5 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
-                ISHPresentNativeUserPrompt(attempt + 1, problem);
+                ISHPresentNativeUserPrompt(attempt + 1);
             });
         }
         return;
@@ -693,38 +688,28 @@ static void ISHPresentNativeUserPrompt(int attempt, NSString *problem) {
         @"Choose a name for your everyday account. Workspace terminals open as this user "
         @"when \"Open Everything as Default User\" is on. The password is optional; "
         @"without one, sudo works only after you set one with passwd.", @"Create Your Account alert message");
-    if (problem.length != 0)
-        message = [NSString stringWithFormat:@"%@\n\n%@", problem, message];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NSLocalizedString(@"Create Your Account", @"Alert title for creating the default user account")
-                                                                   message:message
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    ISHAddNativeUserFields(alert);
-    __weak UIAlertController *weakAlert = alert;
-    // Skip is an ordinary button, not the Cancel action. A Cancel-style action
-    // is what Escape on a hardware keyboard -- or any other dismissal UIKit
-    // makes on the user's behalf -- triggers, and this answer is remembered:
-    // seen in the simulator, a Skip nobody chose meant the question never came
-    // back.
-    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Skip (Root Only)", @"Create Your Account button")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        ISHNativeRootGuestCall(^{
-            native_root_skip_default_user();
-        });
-        [ISHDiagnosticsStore recordBreadcrumb:@"native.user.skipped"];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Create", @"Create Your Account button")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        NSString *retry = ISHCreateNativeUserFromFields(weakAlert);
-        if (retry != nil) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                ISHPresentNativeUserPrompt(0, retry);
-            });
+    // Skip is the left-hand button, and nothing else answers for the user: the
+    // form cannot be swiped away. This answer is remembered, and when it was an
+    // alert a Skip nobody chose (Escape on a hardware keyboard fired the
+    // Cancel-style action) meant the question never came back.
+    ISHNativeUserForm *form = [[ISHNativeUserForm alloc]
+        initWithTitle:NSLocalizedString(@"Create Your Account", @"Alert title for creating the default user account")
+              message:message
+          cancelTitle:NSLocalizedString(@"Skip (Root Only)", @"Create Your Account button")
+          submitTitle:NSLocalizedString(@"Create", @"Create Your Account button")
+               submit:^NSString *(NSString *name, NSString *password, NSString *again) {
+            return ISHCreateNativeUserFromFields(name, password, again);
         }
-    }]];
-    alert.preferredAction = alert.actions.lastObject;   // Create
-    [host presentViewController:alert animated:YES completion:nil];
+             finished:^(BOOL created) {
+            if (created)
+                return;
+            ISHNativeRootGuestCall(^{
+                native_root_skip_default_user();
+            });
+            [ISHDiagnosticsStore recordBreadcrumb:@"native.user.skipped"];
+        }];
+    ISHConfigureNativeUserFields(form.textFields);
+    [form presentFromViewController:host];
 }
 
 // Settings -> Default User -> Add User: the same account the first-start
@@ -732,7 +717,7 @@ static void ISHPresentNativeUserPrompt(int attempt, NSString *problem) {
 // after it, whether that prompt was answered with an account or with Skip. The
 // first account a root gets is uid 1000, the everyday one; later ones the next
 // free uid (native_root_add_user).
-static void ISHPresentNativeAddUserSheet(UIViewController *host, NSString *problem,
+static void ISHPresentNativeAddUserSheet(UIViewController *host,
                                          void (^completion)(BOOL added)) {
     __block BOOL hasDefault = NO;
     ISHNativeRootGuestCall(^{
@@ -745,33 +730,20 @@ static void ISHPresentNativeAddUserSheet(UIViewController *host, NSString *probl
         message = [NSString stringWithFormat:@"%@\n\n%@", message,
                    NSLocalizedString(@"This filesystem has no everyday account yet, so this one becomes it: "
                    @"Workspace terminals open as it when \"Open Everything as Default User\" is on.", @"Add a User alert message, when the account will be the default user")];
-    if (problem.length != 0)
-        message = [NSString stringWithFormat:@"%@\n\n%@", problem, message];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NSLocalizedString(@"Add a User", @"Alert title for adding an account to a native filesystem")
-                                                                   message:message
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    ISHAddNativeUserFields(alert);
-    __weak UIAlertController *weakAlert = alert;
-    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Cancel", @"Alert button")
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(UIAlertAction *action) {
-        if (completion)
-            completion(NO);
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Add", @"Add a User button")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        NSString *retry = ISHCreateNativeUserFromFields(weakAlert);
-        if (retry != nil) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                ISHPresentNativeAddUserSheet(host, retry, completion);
-            });
-        } else if (completion) {
-            completion(YES);
+    ISHNativeUserForm *form = [[ISHNativeUserForm alloc]
+        initWithTitle:NSLocalizedString(@"Add a User", @"Alert title for adding an account to a native filesystem")
+              message:message
+          cancelTitle:NSLocalizedString(@"Cancel", @"Alert button")
+          submitTitle:NSLocalizedString(@"Add", @"Add a User button")
+               submit:^NSString *(NSString *name, NSString *password, NSString *again) {
+            return ISHCreateNativeUserFromFields(name, password, again);
         }
-    }]];
-    alert.preferredAction = alert.actions.lastObject;   // Add
-    [host presentViewController:alert animated:YES completion:nil];
+             finished:^(BOOL added) {
+            if (completion)
+                completion(added);
+        }];
+    ISHConfigureNativeUserFields(form.textFields);
+    [form presentFromViewController:host];
 }
 
 static void ISHPresentGuestHaltedAlert(int status, int attempt) {
@@ -3006,7 +2978,7 @@ void ISHApplyIdleTimerPreference(void) {
             completion(NO);
         return;
     }
-    ISHPresentNativeAddUserSheet(host, nil, completion);
+    ISHPresentNativeAddUserSheet(host, completion);
 }
 
 + (BOOL)guestSshdEnabled {
@@ -4124,7 +4096,7 @@ static TerminalViewController *CreateTerminalViewController(void) {
             [ISHDiagnosticsStore recordLaunchStage:@"boot.ensure.end"];
             if ([Roots.instance isNativeRootNamed:Roots.instance.bootedRoot]) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    ISHPresentNativeUserPrompt(0, nil);
+                    ISHPresentNativeUserPrompt(0);
                 });
             }
         }

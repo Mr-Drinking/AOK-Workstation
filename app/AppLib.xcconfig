@@ -1,2 +1,6 @@
 #include "StaticLib.xcconfig"
 HEADER_SEARCH_PATHS = $(inherited) $(SRCROOT) $(SRCROOT)/deps/libarchive/libarchive
+
+// AOK_REFUSE_LOCKDOWN (Project.xcconfig) for app/AppDelegate.m, which this
+// target compiles: AOK_REFUSE_LOCKDOWN_YES=1 or AOK_REFUSE_LOCKDOWN_NO=1.
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) AOK_REFUSE_LOCKDOWN_$(AOK_REFUSE_LOCKDOWN)=1

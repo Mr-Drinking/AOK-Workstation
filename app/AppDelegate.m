@@ -79,7 +79,7 @@
 
 // The App Store build refuses port 62078, lockdown (fs/sock.h). Set from a
 // constructor so it holds before anything runs, whichever way the app boots or
-// restores. AOK_REFUSE_LOCKDOWN is a build setting (app/App.xcconfig): YES for
+// restores. AOK_REFUSE_LOCKDOWN is a build setting (app/Project.xcconfig): YES for
 // Release, which App Store and TestFlight builds are archived from, and NO for
 // the GitHub IPAs, which are for sideloading.
 #if AOK_REFUSE_LOCKDOWN_YES

@@ -130,7 +130,7 @@ jobs:
           HELIX_DISABLE_AUTO_GRAMMAR_BUILD: 1
         run: |
           # An IPA for sideloading, so port 62078 (lockdown) stays open: the App
-          # Store build refuses it (AOK_REFUSE_LOCKDOWN in app/App.xcconfig).
+          # Store build refuses it (AOK_REFUSE_LOCKDOWN in app/Project.xcconfig).
           xcodebuild build \
             -project iSH-AOK.xcodeproj \
             -scheme iSH-AOK \

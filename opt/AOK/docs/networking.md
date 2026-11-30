@@ -105,6 +105,17 @@ reset by peer"), which is what Linux says of a connection the network took and
 what a client that reconnects is waiting for. Before, `ssh` and anything else
 that had been waiting in `poll` were told "Bad file descriptor".
 
+## Port 62078 in the App Store version
+
+From build 569, the App Store and TestFlight versions refuse every connection
+to port 62078, at any address and from any program: `connect` fails with
+"Operation not permitted" (`EPERM`), and `dmesg` says why. Port 62078 is
+lockdown, the service through which an iPhone or iPad installs apps, debugs
+and pairs, so tools that drive a device through it (libimobiledevice,
+pymobiledevice3 and the like) cannot reach one from the App Store version.
+Nothing else on the network is affected. The builds on GitHub, for
+sideloading, leave the port open.
+
 ## Sandboxes: a network of their own
 
 A process in a private network namespace — `unshare -n`, a bubblewrap

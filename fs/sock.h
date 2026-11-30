@@ -626,6 +626,13 @@ static inline int sock_level_to_real(int fake) {
 extern const char *sock_tmp_prefix;
 void sock_host_dir_cleanup(void);
 
+// When true, connect, sendto, sendmsg and sendmmsg to port 62078 (lockdown, an
+// iPhone or iPad's device services) fail with EPERM, from guest and native
+// programs alike. The App Store build of the app sets it before anything boots
+// (app/App.xcconfig's AOK_REFUSE_LOCKDOWN, on for Release; the GitHub IPA
+// workflows turn it off), and the CLI sets it for ISH_REFUSE_LOCKDOWN=1, to test.
+extern bool sock_refuse_lockdown;
+
 struct tcp_info_ {
     uint8_t state;
     uint8_t ca_state;

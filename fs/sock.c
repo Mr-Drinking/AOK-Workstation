@@ -3502,11 +3502,47 @@ static bool host_sockaddr_is_loopback(const void *addr) {
     return false;
 }
 
+// Port 62078 is lockdown: the service through which an iPhone or iPad does
+// installing and signing apps, debugging and pairing. Through a loopback VPN a
+// program on the device can reach its own lockdown, and that is how a shell in
+// an iSH-based app became an on-device sideloading tool. The App Store build
+// refuses the port, to guest and native programs alike (native libc's connect
+// arrives here too), at any address; builds for sideloading leave it open.
+// See sock_refuse_lockdown in sock.h. EPERM, as Linux reports a connection its
+// own firewall refuses, with a line in dmesg saying why.
+#define LOCKDOWN_PORT 62078
+bool sock_refuse_lockdown = false;
+
+static int sock_lockdown_gate(const void *addr) {
+    if (!sock_refuse_lockdown)
+        return 0;
+    const struct sockaddr *sa = addr;
+    in_port_t port;
+    if (sa->sa_family == AF_INET)
+        port = ((const struct sockaddr_in *) addr)->sin_port;
+    else if (sa->sa_family == AF_INET6)
+        port = ((const struct sockaddr_in6 *) addr)->sin6_port;
+    else
+        return 0;
+    if (ntohs(port) != LOCKDOWN_PORT)
+        return 0;
+    static _Atomic unsigned reported = 0;
+    if (atomic_fetch_add(&reported, 1) < 4)
+        printk("AOK-Workstation: refused a connection to port %d (lockdown, an iPhone "
+               "or iPad's device services): this build does not allow it\n", LOCKDOWN_PORT);
+    return _EPERM;
+}
+
 // What a destination gets from a socket of a private network namespace, where
 // nothing is carried anywhere: ECONNREFUSED on loopback -- nothing can be
 // listening, since listen() is refused there -- and ENETUNREACH beyond it.
 // 0 for a socket this does not concern, and for AF_UNSPEC (a disconnect).
+// Every destination a program names (connect, sendto, sendmsg, sendmmsg) comes
+// through here first, so the lockdown refusal above is made here too.
 static int sock_net_dest_gate(const struct fd *sock, const void *addr) {
+    int lockdown = sock_lockdown_gate(addr);
+    if (lockdown < 0)
+        return lockdown;
     // (A TCP or UDP socket there is translated instead: net_emul_dest.)
     if (!sock_net_private_inet(sock) || sock->socket.net_emul)
         return 0;

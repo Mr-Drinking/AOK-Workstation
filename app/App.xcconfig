@@ -8,6 +8,14 @@ INFOPLIST_PREFIX_HEADER = $(BUILT_PRODUCTS_DIR)/infoplisticons.h
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 CODE_SIGN_ENTITLEMENTS = app/iSH.entitlements
 
+// Port 62078, lockdown (fs/sock.h): refused to every program in the App Store
+// build. YES for Release, which App Store and TestFlight builds are archived
+// from; .github/workflows/build-release-ipa.yml and build-dev-ipa.yml pass NO,
+// since their IPAs are for sideloading. Pass YES to a Debug build to test it.
+AOK_REFUSE_LOCKDOWN = NO
+AOK_REFUSE_LOCKDOWN[config=Release] = YES
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) AOK_REFUSE_LOCKDOWN_$(AOK_REFUSE_LOCKDOWN)=1
+
 // App Intents and App Shortcuts put their user-visible text in Swift
 // properties -- `static var title: LocalizedStringResource = "Run Command"`,
 // `@Parameter(title:)`, the Siri phrases -- not in NSLocalizedString calls.

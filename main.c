@@ -821,6 +821,14 @@ static void *test_guest_cmd_thread(void *arg) {
 
 
 int main(int argc, char *const argv[]) {
+    // The App Store build's refusal of port 62078 (lockdown; fs/sock.h), so it
+    // can be tested here. The app sets it from its build settings instead.
+    {
+        extern bool sock_refuse_lockdown;
+        const char *refuse = getenv("ISH_REFUSE_LOCKDOWN");
+        if (refuse != NULL && strcmp(refuse, "1") == 0)
+            sock_refuse_lockdown = true;
+    }
     if (getenv("ISH_PRESENT_DUMP") != NULL)
         virtgpu_set_present_hook(0, &cli_present_ops, getenv("ISH_PRESENT_DUMP"));
     if (getenv("ISH_PRESENT_INPUT") != NULL) {

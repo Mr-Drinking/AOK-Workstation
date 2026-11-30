@@ -77,6 +77,17 @@
 #import <os/lock.h>
 #include "platform/platform.h"
 
+// The App Store build refuses port 62078, lockdown (fs/sock.h). Set from a
+// constructor so it holds before anything runs, whichever way the app boots or
+// restores. AOK_REFUSE_LOCKDOWN is a build setting (app/App.xcconfig): YES for
+// Release, which App Store and TestFlight builds are archived from, and NO for
+// the GitHub IPAs, which are for sideloading.
+#if AOK_REFUSE_LOCKDOWN_YES
+__attribute__((constructor)) static void ISHRefuseLockdown(void) {
+    sock_refuse_lockdown = true;
+}
+#endif
+
 // Visible in Console.app with subsystem app.ish.iSH-AOK, category suspend.
 static os_log_t ISHSuspendLog(void) {
     static os_log_t log;

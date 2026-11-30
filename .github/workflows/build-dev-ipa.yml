@@ -80,13 +80,16 @@ jobs:
 
       - name: Build unsigned .app
         run: |
+          # An IPA for sideloading, so port 62078 (lockdown) stays open: the App
+          # Store build refuses it (AOK_REFUSE_LOCKDOWN in app/App.xcconfig).
           xcodebuild build \
             -project iSH-AOK.xcodeproj \
             -scheme iSH-AOK \
             -configuration Release \
             -arch arm64 -sdk iphoneos \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            AOK_REFUSE_LOCKDOWN=NO
 
       # An unsigned bundle carries no entitlements, and the AltStore family
       # decides what to ask Apple for by reading the entitlements of the app it

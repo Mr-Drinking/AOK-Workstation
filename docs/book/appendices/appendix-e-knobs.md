@@ -125,6 +125,7 @@ by the app; several have app-side equivalents under `/proc/ish/defaults`
 | `ISH_REALFS_NOFOLLOW_ANY` | `fs/real.c` |
 | `ISH_REAL_MNT` | `main.c` |
 | `ISH_REAL_MNT_SHARED` | `main.c` |
+| `ISH_REFUSE_LOCKDOWN` | `main.c` |
 | `ISH_RESTORE` | `xX_main_Xx.h` |
 | `ISH_RESTORE_FALLBACK` | `xX_main_Xx.h` |
 | `ISH_RISCV64_NO_FUSE` | `jit/gen.c` |

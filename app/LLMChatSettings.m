@@ -562,6 +562,191 @@ NSString *ISHLLMRelativeDateDescription(double timestamp) {
 
 @end
 
+#pragma mark - Choose Model
+
+// Every model the server lists, with a search field (each word must appear in
+// the model's id or the server's name for it) and, when the server marks any
+// as free, as OpenRouter does, an All/Free switch. It replaced an action sheet
+// that stopped at 80 of OpenRouter's 460-odd and could not be searched.
+// The switch is in the title and again as the search bar's scope buttons: a
+// search in progress hides the navigation bar, title and all, and the switch
+// has to stay in view or a search under Free finds nothing for no visible
+// reason.
+@interface LLMModelPickerViewController : UITableViewController <UISearchResultsUpdating, UISearchBarDelegate, UISearchControllerDelegate>
+- (instancetype)initWithModels:(NSArray<NSDictionary<NSString *, id> *> *)models
+                       current:(NSString *)current
+                      endpoint:(NSString *)endpoint
+                        chosen:(void (^)(NSString *model))chosen;
+@end
+
+@implementation LLMModelPickerViewController {
+    NSArray<NSDictionary<NSString *, id> *> *_models;
+    NSArray<NSDictionary<NSString *, id> *> *_shown;
+    NSString *_current;
+    NSString *_endpoint;
+    void (^_chosen)(NSString *);
+    UISearchController *_search;
+    UISegmentedControl *_scope; // nil when the server marks nothing free
+    NSUInteger _freeCount;
+    BOOL _scrolledToCurrent;
+    BOOL _leaveWhenSearchCloses;
+}
+
+- (instancetype)initWithModels:(NSArray<NSDictionary<NSString *, id> *> *)models
+                       current:(NSString *)current
+                      endpoint:(NSString *)endpoint
+                        chosen:(void (^)(NSString *model))chosen {
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
+        _models = [models copy];
+        _shown = _models;
+        _current = [current copy] ?: @"";
+        _endpoint = [endpoint copy] ?: @"";
+        _chosen = [chosen copy];
+        _freeCount = ISHLLMCountFreeModelEntries(_models);
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = NSLocalizedString(@"Choose Model", @"action sheet title");
+    _search = [[UISearchController alloc] initWithSearchResultsController:nil];
+    _search.searchResultsUpdater = self;
+    _search.delegate = self;
+    _search.obscuresBackgroundDuringPresentation = NO;
+    _search.searchBar.placeholder = NSLocalizedString(@"Search Models", @"Choose Model: the search field's placeholder");
+    _search.searchBar.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    _search.searchBar.autocorrectionType = UITextAutocorrectionTypeNo;
+    _search.searchBar.spellCheckingType = UITextSpellCheckingTypeNo;
+    self.navigationItem.searchController = _search;
+    self.navigationItem.hidesSearchBarWhenScrolling = NO;
+    self.definesPresentationContext = YES;
+    if (_freeCount > 0) {
+        NSArray<NSString *> *titles = @[
+            [NSString stringWithFormat:NSLocalizedString(@"All (%lu)", @"Choose Model: shows every model; %lu is how many"), (unsigned long) _models.count],
+            [NSString stringWithFormat:NSLocalizedString(@"Free (%lu)", @"Choose Model: shows only the models the server says are free; %lu is how many"), (unsigned long) _freeCount],
+        ];
+        _scope = [[UISegmentedControl alloc] initWithItems:titles];
+        _scope.selectedSegmentIndex = 0;
+        [_scope addTarget:self action:@selector(scopeSwitched) forControlEvents:UIControlEventValueChanged];
+        self.navigationItem.titleView = _scope;
+        _search.searchBar.scopeButtonTitles = titles;
+        _search.searchBar.selectedScopeButtonIndex = 0;
+        _search.searchBar.delegate = self;
+    }
+}
+
+- (void)scopeSwitched {
+    _search.searchBar.selectedScopeButtonIndex = _scope.selectedSegmentIndex;
+    [self refilter];
+}
+
+- (void)searchBar:(__unused UISearchBar *)searchBar selectedScopeButtonIndexDidChange:(NSInteger)selectedScope {
+    _scope.selectedSegmentIndex = selectedScope;
+    [self refilter];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    if (_scrolledToCurrent)
+        return;
+    _scrolledToCurrent = YES;
+    NSUInteger row = [_shown indexOfObjectPassingTest:^BOOL(NSDictionary<NSString *, id> *entry, __unused NSUInteger index, __unused BOOL *stop) {
+        return [entry[kISHLLMModelEntryID] isEqualToString:self->_current];
+    }];
+    if (row != NSNotFound) {
+        [self.tableView layoutIfNeeded];
+        [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:(NSInteger) row inSection:0]
+                              atScrollPosition:UITableViewScrollPositionMiddle
+                                      animated:NO];
+    }
+}
+
+- (void)refilter {
+    NSArray<NSDictionary<NSString *, id> *> *shown = ISHLLMFilterModelEntries(_models, _search.searchBar.text, _scope != nil && _scope.selectedSegmentIndex == 1);
+    if ([shown isEqualToArray:_shown])
+        return;
+    _shown = shown;
+    [self.tableView reloadData];
+    // A new set of matches starts at the top, where the count is.
+    [self.tableView setContentOffset:CGPointMake(0, -self.tableView.adjustedContentInset.top) animated:NO];
+}
+
+- (void)updateSearchResultsForSearchController:(__unused UISearchController *)searchController {
+    [self refilter];
+}
+
+- (NSInteger)tableView:(__unused UITableView *)tableView numberOfRowsInSection:(__unused NSInteger)section {
+    return (NSInteger) _shown.count;
+}
+
+- (NSString *)tableView:(__unused UITableView *)tableView titleForHeaderInSection:(__unused NSInteger)section {
+    if (_shown.count == _models.count)
+        return [NSString stringWithFormat:NSLocalizedString(@"%lu models returned by %@", @"choose model message; %@ is the server endpoint"), (unsigned long) _models.count, _endpoint];
+    return [NSString stringWithFormat:NSLocalizedString(@"%lu of %lu models", @"Choose Model: how many models match the search, of how many the server lists"), (unsigned long) _shown.count, (unsigned long) _models.count];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"Model"];
+    if (cell == nil) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"Model"];
+        cell.textLabel.numberOfLines = 0;
+        cell.detailTextLabel.numberOfLines = 0;
+        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    }
+    NSDictionary<NSString *, id> *entry = _shown[(NSUInteger) indexPath.row];
+    NSString *identifier = entry[kISHLLMModelEntryID];
+    NSString *name = entry[kISHLLMModelEntryName];
+    NSString *detail = name;
+    // Marked free unless the id or the name already says so, as OpenRouter's
+    // ":free" ids and "(free)" names do.
+    if ([entry[kISHLLMModelEntryFree] boolValue] &&
+        [identifier rangeOfString:@"free" options:NSCaseInsensitiveSearch].location == NSNotFound &&
+        [name ?: @"" rangeOfString:@"free" options:NSCaseInsensitiveSearch].location == NSNotFound) {
+        NSString *free = NSLocalizedString(@"Free", @"Choose Model: marks a model the server says is free");
+        detail = name.length > 0 ? [NSString stringWithFormat:@"%@ · %@", name, free] : free;
+    }
+    cell.textLabel.text = identifier;
+    cell.detailTextLabel.text = detail;
+    BOOL current = [identifier isEqualToString:_current];
+    cell.accessoryType = current ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.accessibilityTraits = current ? UIAccessibilityTraitSelected : UIAccessibilityTraitNone;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    NSString *model = _shown[(NSUInteger) indexPath.row][kISHLLMModelEntryID];
+    if (_chosen != nil)
+        _chosen(model);
+    // Going back while the search is still closing does nothing: the model was
+    // chosen, but the list stayed on screen. So close the search first, and
+    // leave once it has gone.
+    if (_search.isActive) {
+        _leaveWhenSearchCloses = YES;
+        _search.active = NO;
+        return;
+    }
+    [self leave];
+}
+
+- (void)didDismissSearchController:(__unused UISearchController *)searchController {
+    if (!_leaveWhenSearchCloses)
+        return;
+    _leaveWhenSearchCloses = NO;
+    [self leave];
+}
+
+- (void)leave {
+    UINavigationController *navigation = self.navigationController;
+    if (navigation.viewControllers.firstObject == self)
+        [navigation.presentingViewController dismissViewControllerAnimated:YES completion:nil];
+    else
+        [navigation popViewControllerAnimated:YES];
+}
+
+@end
+
 #pragma mark - Destination list and editor
 
 // Edits ONE saved destination, active or not. Writes go through
@@ -662,9 +847,8 @@ typedef NS_ENUM(NSInteger, ISHLLMDestinationActionRow) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 1) {
-        UIView *cell = [tableView cellForRowAtIndexPath:indexPath];
         if (indexPath.row == ISHLLMDestinationActionRowChooseModel)
-            [self chooseModelFromView:cell];
+            [self chooseModel];
         else
             [self testConnection];
         return;
@@ -751,7 +935,7 @@ typedef NS_ENUM(NSInteger, ISHLLMDestinationActionRow) {
     [self presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)chooseModelFromView:(UIView *)sourceView {
+- (void)chooseModel {
     [self inDestination:^{
         if (ISHLLMCurrentBackend() == AOKLLMBackendAppleFoundationModels) {
             [self showResult:[NSString stringWithFormat:NSLocalizedString(@"The on-device model is the system's own.\n%@", @"alert message; %@ is an availability message"), ISHLLMAppleFoundationModelsUnavailableMessage()] title:@"Apple Foundation Models"];
@@ -765,11 +949,11 @@ typedef NS_ENUM(NSInteger, ISHLLMDestinationActionRow) {
         NSString *apiKey = ISHLLMCurrentAPIKey();
         NSString *endpoint = ISHLLMModelsEndpoint();
         void (^present)(NSData *, NSInteger, NSError *) = ^(NSData *data, NSInteger statusCode, NSError *error) {
-            __block NSArray<NSString *> *models = nil;
+            __block NSArray<NSDictionary<NSString *, id> *> *models = nil;
             [self inDestination:^{
-                models = ISHLLMModelIdentifiersFromResponseData(data); // Gemini and OpenAI list them differently
+                models = ISHLLMModelEntriesFromResponseData(data);
             }];
-            [self presentModelPicker:models statusCode:statusCode error:error endpoint:endpoint fromView:sourceView];
+            [self presentModelPicker:models statusCode:statusCode error:error endpoint:endpoint];
         };
         if ([url.scheme.lowercaseString isEqualToString:@"http"]) {
             [self inBackgroundDestination:^{
@@ -793,8 +977,8 @@ typedef NS_ENUM(NSInteger, ISHLLMDestinationActionRow) {
     }];
 }
 
-- (void)presentModelPicker:(NSArray<NSString *> *)models statusCode:(NSInteger)statusCode error:(NSError *)error
-                  endpoint:(NSString *)endpoint fromView:(UIView *)sourceView {
+- (void)presentModelPicker:(NSArray<NSDictionary<NSString *, id> *> *)models statusCode:(NSInteger)statusCode error:(NSError *)error
+                  endpoint:(NSString *)endpoint {
     if (error != nil) {
         [self showResult:error.localizedDescription title:NSLocalizedString(@"Model Query Failed", @"alert title")];
         return;
@@ -804,21 +988,18 @@ typedef NS_ENUM(NSInteger, ISHLLMDestinationActionRow) {
         return;
     }
     NSString *current = ISHLLMStringValue(self.destination, kISHLLMDestinationModel);
-    ISHActionSheet *sheet = [ISHActionSheet actionSheetWithTitle:NSLocalizedString(@"Choose Model", @"action sheet title")
-                                                         message:[NSString stringWithFormat:NSLocalizedString(@"%lu models returned by %@", @"choose model message; %@ is the server endpoint"), (unsigned long) models.count, endpoint]];
-    NSUInteger limit = MIN(models.count, (NSUInteger) 80);
-    for (NSUInteger i = 0; i < limit; i++) {
-        NSString *model = models[i];
-        [sheet addActionWithTitle:[model isEqualToString:current] ? [model stringByAppendingString:@" ✓"] : model style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-            NSMutableDictionary<NSString *, NSString *> *updated = [self.destination mutableCopy];
-            updated[kISHLLMDestinationModel] = model;
-            [self commitDestination:updated];
-        }];
+    LLMModelPickerViewController *picker = [[LLMModelPickerViewController alloc] initWithModels:models current:current endpoint:endpoint chosen:^(NSString *model) {
+        NSMutableDictionary<NSString *, NSString *> *updated = [self.destination mutableCopy];
+        updated[kISHLLMDestinationModel] = model;
+        [self commitDestination:updated];
+    }];
+    if (self.navigationController != nil) {
+        [self.navigationController pushViewController:picker animated:YES];
+        return;
     }
-    if (models.count > limit)
-        [sheet addActionWithTitle:[NSString stringWithFormat:NSLocalizedString(@"Showing first %lu of %lu", @"choose model action sheet note"), (unsigned long) limit, (unsigned long) models.count] style:UIAlertActionStyleDefault handler:nil];
-    [sheet addActionWithTitle:NSLocalizedString(@"Cancel", @"action sheet button") style:UIAlertActionStyleCancel handler:nil];
-    [sheet presentFromViewController:self source:sourceView];
+    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:picker];
+    ISHConfigureLLMSettingsNavigationController(navigation);
+    [self presentViewController:navigation animated:YES completion:nil];
 }
 
 - (void)testConnection {

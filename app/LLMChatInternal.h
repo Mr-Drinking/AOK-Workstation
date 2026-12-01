@@ -18,6 +18,7 @@
 #import "AboutViewController.h"
 #import "WorkspaceViewController.h"
 #import "LLMChatPermissions.h"
+#import "LLMChatModels.h"
 #include <netdb.h>
 
 // WorkspaceTextScalable: the Workspace window's Cmd+= / Cmd+- / Cmd+0. Shown
@@ -241,7 +242,8 @@ NSArray<NSDictionary<NSString *, NSString *> *> *ISHLLMProviderPresets(void);
 NSString *ISHLLMCurrentAPIFormat(void);
 BOOL ISHLLMProviderRequiresAPIKey(void);
 NSString *ISHLLMMissingAPIKeyMessage(void);
-NSArray<NSString *> *ISHLLMModelIdentifiersFromResponseData(NSData *data);
+// The models a /models response lists: LLMChatModels.h has the entries' keys.
+NSArray<NSDictionary<NSString *, id> *> *ISHLLMModelEntriesFromResponseData(NSData *data);
 NSInteger ISHLLMContextWindowFromModelsResponse(NSData *data, NSString *modelID);
 // LLM Settings -> Context Window: the model's usable window in tokens, set by
 // the user; 0 = automatic (whatever the server's /models reports). Wins over

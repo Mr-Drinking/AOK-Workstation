@@ -816,9 +816,9 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
         [self compact];
         return;
     }
-    if ([prompt isEqualToString:@"/models"]) {
+    if ([prompt isEqualToString:@"/models"] || [prompt hasPrefix:@"/models "]) {
         [self appendLocalRole:@"user" content:prompt];
-        [self queryModels];
+        [self queryModelsMatching:[prompt substringFromIndex:@"/models".length]];
         return;
     }
     if ([prompt isEqualToString:@"/model"] || [prompt hasPrefix:@"/model "]) {
@@ -1125,6 +1125,12 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
 #pragma mark - /models and /model
 
 - (void)queryModels {
+    [self queryModelsMatching:@""];
+}
+
+// /models [words] [free]: the words search the ids and the server's names for
+// them, and "free" keeps the models it says are free (OpenRouter's).
+- (void)queryModelsMatching:(NSString *)search {
     if ([self isBusy])
         return;
     [self runEntryPoint:^{
@@ -1151,7 +1157,7 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
                 NSError *error = nil;
                 NSData *data = ISHLLMDirectHTTPGet(url, apiKey, &statusCode, &error);
                 [self onMain:^{
-                    [self appendModelListFromData:data statusCode:statusCode error:error endpoint:endpoint];
+                    [self appendModelListFromData:data statusCode:statusCode error:error endpoint:endpoint search:search];
                 }];
             }];
             return;
@@ -1161,14 +1167,15 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
         self->_auxiliaryTask = [NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *) response : nil;
             [self onMain:^{
-                [self appendModelListFromData:data statusCode:http.statusCode error:error endpoint:endpoint];
+                [self appendModelListFromData:data statusCode:http.statusCode error:error endpoint:endpoint search:search];
             }];
         }];
         [self->_auxiliaryTask resume];
     }];
 }
 
-- (void)appendModelListFromData:(NSData *)data statusCode:(NSInteger)statusCode error:(NSError *)error endpoint:(NSString *)endpoint {
+- (void)appendModelListFromData:(NSData *)data statusCode:(NSInteger)statusCode error:(NSError *)error endpoint:(NSString *)endpoint
+                         search:(NSString *)search {
     _auxiliaryTask = nil;
     _lastOutcome = @"Ready";
     [self setSending:NO];
@@ -1176,8 +1183,8 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
         [self appendLocalRole:@"assistant" content:[NSString stringWithFormat:NSLocalizedString(@"Model query failed: %@", @"chat note after /models; %@ is the error"), error.localizedDescription]];
         return;
     }
-    NSArray<NSString *> *models = ISHLLMModelIdentifiersFromResponseData(data);
-    if (models.count == 0) {
+    NSArray<NSDictionary<NSString *, id> *> *all = ISHLLMModelEntriesFromResponseData(data);
+    if (all.count == 0) {
         NSString *raw = data.length > 0 ? ([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"") : @"";
         NSString *message = statusCode > 0 ? [NSString stringWithFormat:NSLocalizedString(@"No models found. HTTP %ld", @"chat note after /models"), (long) statusCode] : NSLocalizedString(@"No models found.", @"chat note after /models");
         if (raw.length > 0)
@@ -1185,12 +1192,26 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
         [self appendLocalRole:@"assistant" content:message];
         return;
     }
-    NSUInteger limit = MIN(models.count, (NSUInteger) 80);
-    NSMutableString *message = [NSMutableString stringWithFormat:NSLocalizedString(@"%lu models returned by %@:", @"chat note after /models; %@ is the server endpoint"), (unsigned long) models.count, endpoint];
+    BOOL freeOnly = NO;
+    NSString *text = ISHLLMModelSearchText(search, &freeOnly);
+    BOOL searching = text.length > 0 || freeOnly;
+    NSArray<NSDictionary<NSString *, id> *> *models = ISHLLMFilterModelEntries(all, text, freeOnly);
+    // A search lists every match; the whole list stops at 80 and says how to
+    // search it.
+    NSUInteger limit = searching ? models.count : MIN(models.count, (NSUInteger) 80);
+    NSMutableString *message;
+    if (searching)
+        message = [NSMutableString stringWithFormat:NSLocalizedString(@"%lu of the %lu models returned by %@ match \"%@\":", @"chat note after /models with a search; the first %lu is how many match, the second how many the server lists, %@ the server endpoint, the last %@ what was searched for"), (unsigned long) models.count, (unsigned long) all.count, endpoint, [search stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]];
+    else
+        message = [NSMutableString stringWithFormat:NSLocalizedString(@"%lu models returned by %@:", @"chat note after /models; %@ is the server endpoint"), (unsigned long) models.count, endpoint];
     for (NSUInteger i = 0; i < limit; i++)
-        [message appendFormat:@"\n- %@", models[i]];
-    if (models.count > limit)
+        [message appendFormat:@"\n- %@", models[i][kISHLLMModelEntryID]];
+    if (models.count > limit) {
         [message appendFormat:NSLocalizedString(@"\nShowing first %lu of %lu.", @"chat note after /models"), (unsigned long) limit, (unsigned long) models.count];
+        [message appendString:ISHLLMCountFreeModelEntries(all) > 0
+            ? NSLocalizedString(@"\nTo search them, add words after /models; /models free lists the free ones.", @"chat note after /models when the list is cut short and the server marks some models free; /models and free are typed as they are")
+            : NSLocalizedString(@"\nTo search them, add words after /models.", @"chat note after /models when the list is cut short; /models is typed as it is")];
+    }
     [self appendLocalRole:@"assistant" content:message];
 }
 

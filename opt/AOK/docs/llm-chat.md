@@ -49,6 +49,13 @@ opens the destination's editor, with **Choose Model…** (the server's own list)
 and **Test Connection**, both run against that destination; **Add
 Destination…** starts a new one from a provider preset.
 
+Choose Model lists every model the server offers, with a search field: each
+word you type must appear in the model's id or the server's name for it, so
+`qwen coder` finds the Qwen Coder models. A server that marks models as free,
+as OpenRouter does, also gets an **All / Free** switch at the top. Free there
+means an id ending in `:free`, or every price zero (`openrouter/free`, the
+router that picks a free model for you).
+
 **Settings → LLM Client → Models** reaches the same list from the app's
 Settings: select, edit, duplicate (handy for the same server with two models),
 or delete. Opened from inside a chat, LLM Settings has no model rows at all.
@@ -247,6 +254,7 @@ Type these in the message field:
 | `/mcp` | the MCP server list |
 | `/skills` | the skills found, and which the model is given |
 | `/models`, `/model NAME` | list the server's models; switch this destination to one |
+| `/models WORDS`, `/models free` | list only the models matching every word; only the free ones (both together work too) |
 
 ## Persistence
 

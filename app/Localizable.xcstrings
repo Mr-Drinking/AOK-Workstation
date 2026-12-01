@@ -61,6 +61,126 @@
         }
       }
     },
+    "\nTo search them, add words after /models." : {
+      "comment" : "chat note after /models when the list is cut short; /models is typed as it is",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nZum Durchsuchen Wörter nach /models anfügen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nPara buscarlos, añade palabras después de /models."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nPour les rechercher, ajoutez des mots après /models."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n検索するには /models の後に語を追加します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n검색하려면 /models 뒤에 단어를 붙이세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nPara pesquisá-los, adicione palavras depois de /models."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nЧтобы искать, добавьте слова после /models."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n要搜索，请在 /models 后加上关键词。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n若要搜尋，請在 /models 後加上關鍵字。"
+          }
+        }
+      }
+    },
+    "\nTo search them, add words after /models; /models free lists the free ones." : {
+      "comment" : "chat note after /models when the list is cut short and the server marks some models free; /models and free are typed as they are",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nZum Durchsuchen Wörter nach /models anfügen; /models free listet die kostenlosen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nPara buscarlos, añade palabras después de /models; /models free muestra los gratuitos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nPour les rechercher, ajoutez des mots après /models ; /models free liste les gratuits."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n検索するには /models の後に語を追加します。/models free で無料のモデルを一覧表示します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n검색하려면 /models 뒤에 단어를 붙이세요. /models free는 무료 모델을 나열합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nPara pesquisá-los, adicione palavras depois de /models; /models free lista os gratuitos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\nЧтобы искать, добавьте слова после /models; /models free покажет бесплатные."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n要搜索，请在 /models 后加上关键词；/models free 列出免费模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\n若要搜尋，請在 /models 後加上關鍵字；/models free 會列出免費模型。"
+          }
+        }
+      }
+    },
     "%1$@ of %2$@ files" : {
       "comment" : "Export container progress; both are numbers of files",
       "extractionState" : "manual",
@@ -181,6 +301,138 @@
         }
       }
     },
+    "%lu of %lu models" : {
+      "comment" : "Choose Model: how many models match the search, of how many the server lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu von %2$lu Modellen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu of %2$lu models"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu de %2$lu modelos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu modèles sur %2$lu"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lu 個のモデルのうち %1$lu 個"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 %2$lu개 중 %1$lu개"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu de %2$lu modelos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu из %2$lu моделей"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu 个模型（共 %2$lu 个）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu 個模型（共 %2$lu 個）"
+          }
+        }
+      }
+    },
+    "%lu of the %lu models returned by %@ match \"%@\":" : {
+      "comment" : "chat note after /models with a search; the first %lu is how many match, the second how many the server lists, %@ the server endpoint, the last %@ what was searched for",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu der %2$lu Modelle von %3$@ passen zu „%4$@“:"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu of the %2$lu models returned by %3$@ match \"%4$@\":"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu de los %2$lu modelos devueltos por %3$@ coinciden con «%4$@»:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu des %2$lu modèles renvoyés par %3$@ correspondent à « %4$@ » :"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@ から返された %2$lu 個のモデルのうち、「%4$@」に一致するのは %1$lu 個:"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@에서 반환된 모델 %2$lu개 중 \"%4$@\"와 일치하는 모델 %1$lu개:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lu dos %2$lu modelos retornados por %3$@ correspondem a \"%4$@\":"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модели от %3$@ по запросу «%4$@» (%1$lu из %2$lu):"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@ 返回的 %2$lu 个模型中有 %1$lu 个匹配“%4$@”："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@ 傳回的 %2$lu 個模型中有 %1$lu 個符合「%4$@」："
+          }
+        }
+      }
+    },
     "AOK-Workstation and the open-source software built into it, each with its licence and the notices it asks to be shipped with." : {
       "comment" : "Licences screen: the note under AOK-Workstation's own entry, saying what the list is",
       "extractionState" : "manual",
@@ -297,6 +549,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "AOK-Workstation 免費，沒有廣告，也沒有保留的功能。如果它對你有用，打賞可以幫助支付它的開發費用。打賞不會解鎖任何東西：所有功能對所有人都維持免費。"
+          }
+        }
+      }
+    },
+    "All (%lu)" : {
+      "comment" : "Choose Model: shows every model; %lu is how many",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle (%lu)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos (%lu)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous (%lu)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて (%lu)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전체 (%lu)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos (%lu)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все (%lu)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部 (%lu)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部 (%lu)"
           }
         }
       }
@@ -897,6 +1209,126 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在匯出容器"
+          }
+        }
+      }
+    },
+    "Free" : {
+      "comment" : "Choose Model: marks a model the server says is free",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kostenlos"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gratis"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gratuit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無料"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "무료"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gratuito"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Бесплатно"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免費"
+          }
+        }
+      }
+    },
+    "Free (%lu)" : {
+      "comment" : "Choose Model: shows only the models the server says are free; %lu is how many",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kostenlos (%lu)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gratis (%lu)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gratuits (%lu)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無料 (%lu)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "무료 (%lu)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gratuitos (%lu)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Бесплатные (%lu)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费 (%lu)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免費 (%lu)"
           }
         }
       }
@@ -6133,6 +6565,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rust 標準函式庫"
+          }
+        }
+      }
+    },
+    "Search Models" : {
+      "comment" : "Choose Model: the search field's placeholder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelle durchsuchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar modelos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher des modèles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルを検索"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 검색"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar modelos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск моделей"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋模型"
           }
         }
       }
@@ -78136,72 +78628,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示／隱藏隱藏檔案"
-          }
-        }
-      }
-    },
-    "Showing first %lu of %lu" : {
-      "comment" : "choose model action sheet note",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erste %1$lu von %2$lu"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Showing first %1$lu of %2$lu"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se muestran los primeros %1$lu de %2$lu"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Affichage des %1$lu premiers sur %2$lu"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%2$lu 件中、最初の %1$lu 件を表示"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%2$lu개 중 처음 %1$lu개 표시"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrando os primeiros %1$lu de %2$lu"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показаны первые %1$lu из %2$lu"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示前 %1$lu 个，共 %2$lu 个"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示前 %1$lu 個，共 %2$lu 個"
           }
         }
       }

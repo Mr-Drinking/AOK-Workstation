@@ -871,31 +871,9 @@ NSString *ISHLLMMissingAPIKeyMessage(void) {
     return @"This provider requires an API key. Add it from the chat's model button: Edit, then API Key. OpenRouter free, Groq, Gemini, and OpenAI all require API keys.";
 }
 
-NSArray<NSString *> *ISHLLMModelIdentifiersFromResponseData(NSData *data) {
+NSArray<NSDictionary<NSString *, id> *> *ISHLLMModelEntriesFromResponseData(NSData *data) {
     id json = data.length > 0 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    if (![json isKindOfClass:NSDictionary.class])
-        return @[];
-    NSArray *models = ISHLLMUsesGeminiAPI() ? json[@"models"] : json[@"data"];
-    if (![models isKindOfClass:NSArray.class])
-        return @[];
-    NSMutableArray<NSString *> *ids = [NSMutableArray array];
-    for (id model in models) {
-        if (![model isKindOfClass:NSDictionary.class])
-            continue;
-        if (ISHLLMUsesGeminiAPI()) {
-            NSArray *methods = model[@"supportedGenerationMethods"];
-            if ([methods isKindOfClass:NSArray.class] && ![methods containsObject:@"generateContent"])
-                continue;
-            NSString *name = [model[@"name"] isKindOfClass:NSString.class] ? model[@"name"] : nil;
-            if ([name hasPrefix:@"models/"])
-                name = [name substringFromIndex:@"models/".length];
-            if (name.length > 0)
-                [ids addObject:name];
-        } else if ([model[@"id"] isKindOfClass:NSString.class]) {
-            [ids addObject:model[@"id"]];
-        }
-    }
-    return [ids sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+    return ISHLLMModelEntriesFromJSON(json, ISHLLMUsesGeminiAPI()); // Gemini and OpenAI list them differently
 }
 
 // Best-effort context-window (max input tokens) lookup for one model entry in

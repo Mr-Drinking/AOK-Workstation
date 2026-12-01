@@ -2204,6 +2204,15 @@ if not meson.is_cross_build()
             objc_args: ['-fobjc-arc'],
             link_args: ['-framework', 'Foundation'])
         test('llm_skills', llm_skills_test)
+
+        # Choose Model and /models: the model list, what counts as free, the
+        # search.
+        llm_models_test = executable('llm_models_test',
+            ['app/LLMChatModels.m', 'tests/unit/llm_models_test.m'],
+            include_directories: include_directories('app'),
+            objc_args: ['-fobjc-arc'],
+            link_args: ['-framework', 'Foundation'])
+        test('llm_models', llm_models_test)
     endif
 endif
 

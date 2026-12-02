@@ -265,5 +265,9 @@ chats existed is carried in as your first chat; the old
 `/AOK/persist/llm-chat.json` is copied, not moved, so an older build still
 finds it where it left it.
 
+A reply is saved while it is still arriving: every two seconds, and whenever
+the app leaves the front. If AOK is ended partway, the chat opens with what had
+arrived, marked **(interrupted)**; ask the model to carry on from there.
+
 Saved extracts and prompt templates live under `/AOK/persist/llm-extracts`
 and `/AOK/persist/llm-prompts` respectively — see [persist.md](persist.md).

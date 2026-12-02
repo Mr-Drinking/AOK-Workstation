@@ -1,7 +1,7 @@
 # Release Notes Since `builds/iSH-AOK_569`
 
-10 commits. 570 is 1.3.1 again: it replaces 569 as the App Store
-version's build, with two fixes to LLM Chat. Everything in
+11 commits. 570 is 1.3.1 again: it replaces 569 as the App Store
+version's build, with fixes to LLM Chat. Everything in
 [569's notes](release-notes-since-iSH-AOK_569.md) applies to 570 too.
 
 ## Before you update

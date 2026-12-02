@@ -31,6 +31,7 @@
 		962CD6E0986D335994B027D2 /* LLMChatMCPCore.m in Sources */ = {isa = PBXBuildFile; fileRef = 0A5C9251995EA202236D64C9 /* LLMChatMCPCore.m */; };
 		6EB7BC15A651CC371BA19431 /* LLMChatSkills.m in Sources */ = {isa = PBXBuildFile; fileRef = 1E235F125665795E48249128 /* LLMChatSkills.m */; };
 		E33BE2B17283FB41CAECBAF0 /* LLMChatModels.m in Sources */ = {isa = PBXBuildFile; fileRef = DEA93E5D63A960653DA25E2A /* LLMChatModels.m */; };
+		C2FB45DFA4BA7F1A1A36ECA2 /* LLMChatCodeView.m in Sources */ = {isa = PBXBuildFile; fileRef = 7A213D4F1B6A7BE2E9B23C5E /* LLMChatCodeView.m */; };
 		081C7D4CE20147D638F563B6 /* LLMChatMCP.m in Sources */ = {isa = PBXBuildFile; fileRef = C286A4E6F6B366006F462308 /* LLMChatMCP.m */; };
 		321987EF820BADFCD72B1C32 /* LLMChatAnthropic.m in Sources */ = {isa = PBXBuildFile; fileRef = 0986C23739065C1CCE25B7DA /* LLMChatAnthropic.m */; };
 		33175E1D2F303DBE78906A08 /* LLMChatChanges.m in Sources */ = {isa = PBXBuildFile; fileRef = A40869067E12F07DAFE03C20 /* LLMChatChanges.m */; };
@@ -433,6 +434,8 @@
 		47C6B77AB61B4B58277135D9 /* LLMChatSkills.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LLMChatSkills.h; sourceTree = "<group>"; };
 		DEA93E5D63A960653DA25E2A /* LLMChatModels.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LLMChatModels.m; sourceTree = "<group>"; };
 		DF62CF56A9AAA7FF78058E62 /* LLMChatModels.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LLMChatModels.h; sourceTree = "<group>"; };
+		7A213D4F1B6A7BE2E9B23C5E /* LLMChatCodeView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LLMChatCodeView.m; sourceTree = "<group>"; };
+		E750FD3BE8D5DB685CB46D64 /* LLMChatCodeView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LLMChatCodeView.h; sourceTree = "<group>"; };
 		C286A4E6F6B366006F462308 /* LLMChatMCP.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LLMChatMCP.m; sourceTree = "<group>"; };
 		00093C490F5ED70364872852 /* LLMChatMCP.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LLMChatMCP.h; sourceTree = "<group>"; };
 		0986C23739065C1CCE25B7DA /* LLMChatAnthropic.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LLMChatAnthropic.m; sourceTree = "<group>"; };
@@ -1540,6 +1543,8 @@
 				47C6B77AB61B4B58277135D9 /* LLMChatSkills.h */,
 				DEA93E5D63A960653DA25E2A /* LLMChatModels.m */,
 				DF62CF56A9AAA7FF78058E62 /* LLMChatModels.h */,
+				7A213D4F1B6A7BE2E9B23C5E /* LLMChatCodeView.m */,
+				E750FD3BE8D5DB685CB46D64 /* LLMChatCodeView.h */,
 				C286A4E6F6B366006F462308 /* LLMChatMCP.m */,
 				00093C490F5ED70364872852 /* LLMChatMCP.h */,
 				0986C23739065C1CCE25B7DA /* LLMChatAnthropic.m */,
@@ -2347,6 +2352,7 @@
 				962CD6E0986D335994B027D2 /* LLMChatMCPCore.m in Sources */,
 				6EB7BC15A651CC371BA19431 /* LLMChatSkills.m in Sources */,
 				E33BE2B17283FB41CAECBAF0 /* LLMChatModels.m in Sources */,
+				C2FB45DFA4BA7F1A1A36ECA2 /* LLMChatCodeView.m in Sources */,
 				081C7D4CE20147D638F563B6 /* LLMChatMCP.m in Sources */,
 				321987EF820BADFCD72B1C32 /* LLMChatAnthropic.m in Sources */,
 				33175E1D2F303DBE78906A08 /* LLMChatChanges.m in Sources */,

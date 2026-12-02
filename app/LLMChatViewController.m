@@ -23,6 +23,7 @@
 #import "LLMChatMCP.h"
 #import "LLMChatAgent.h"
 #import "LLMChatSkills.h"
+#import "LLMChatCodeView.h"
 #if __has_include("libiSH_AOKApp-Swift.h")
 #import "libiSH_AOKApp-Swift.h" // AOKFoundationModelsBridge (Swift, iOS 26+ FoundationModels wrapper)
 #endif
@@ -60,6 +61,23 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
 @implementation ISHLLMCopyButton
 @end
 
+// One prose block. It remembers the text it was given: -attributedText hands
+// back a version UIKit has added to, which never compares equal.
+@interface ISHLLMProseView : UITextView
+@property (nonatomic, copy) NSAttributedString *sourceText;
+@end
+@implementation ISHLLMProseView
+@end
+
+// One fenced code block, kept while its text grows.
+@interface ISHLLMCodeBlockView : UIView
+@property (nonatomic) ISHLLMCodeTextView *codeView;
+@property (nonatomic) ISHLLMCopyButton *codeCopyButton;
+@property (nonatomic) UILabel *languageLabel;
+@end
+@implementation ISHLLMCodeBlockView
+@end
+
 // One chat bubble: a role-colored container holding a vertical stack of
 // blocks -- selectable, wrapping text views for prose (so partial text can
 // be highlighted and copied like anywhere else on iOS), and independent
@@ -83,6 +101,10 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
                          baseFont:(UIFont *)baseFont
                             color:(UIColor *)color
                           bgColor:(UIColor *)bgColor;
+// Called before both: the blocks on show become spares for the new ones, so a
+// message that is still growing keeps its views (a half-scrolled code block, a
+// selection, a Copy button being pressed).
+- (void)beginConfiguring;
 - (void)configureWithBlocks:(NSArray<ISHMarkdownBlock *> *)blocks
                  isAssistant:(BOOL)isAssistant
                      caption:(nullable NSString *)caption
@@ -99,6 +121,9 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
     UIStackView *_blocksStack;
     NSLayoutConstraint *_bubbleLeading;
     NSLayoutConstraint *_bubbleTrailing;
+    NSMutableArray<UIView *> *_nextBlocks; // what a configure pass has put together so far
+    NSMutableArray<ISHLLMProseView *> *_spareProse;
+    NSMutableArray<ISHLLMCodeBlockView *> *_spareCode;
 }
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
@@ -157,6 +182,35 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
     }
 }
 
+- (void)beginConfiguring {
+    _nextBlocks = [NSMutableArray array];
+    _spareProse = [NSMutableArray array];
+    _spareCode = [NSMutableArray array];
+    for (UIView *view in _blocksStack.arrangedSubviews) {
+        if ([view isKindOfClass:ISHLLMProseView.class])
+            [_spareProse addObject:(ISHLLMProseView *) view];
+        else if ([view isKindOfClass:ISHLLMCodeBlockView.class])
+            [_spareCode addObject:(ISHLLMCodeBlockView *) view];
+    }
+}
+
+- (void)showNextBlocks {
+    for (UIView *view in _blocksStack.arrangedSubviews) {
+        if ([_nextBlocks indexOfObjectIdenticalTo:view] != NSNotFound)
+            continue;
+        [_blocksStack removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    [_nextBlocks enumerateObjectsUsingBlock:^(UIView *view, NSUInteger index, __unused BOOL *stop) {
+        NSArray<UIView *> *shown = self->_blocksStack.arrangedSubviews;
+        if (index >= shown.count || shown[index] != view)
+            [self->_blocksStack insertArrangedSubview:view atIndex:index];
+    }];
+    _nextBlocks = nil;
+    _spareProse = nil;
+    _spareCode = nil;
+}
+
 // The collapsed/expanded chain-of-thought disclosure. Collapsed it is a single
 // quiet line ("Thinking…" with a spinner while the model is still inside the
 // block, "Thinking" once it has closed); expanded it also shows the thought
@@ -201,7 +255,7 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
     // Absorbs the leftover width so the toggle's tap target hugs its text
     // instead of spanning the bubble.
     [header addArrangedSubview:[UIView new]];
-    [_blocksStack addArrangedSubview:header];
+    [_nextBlocks addObject:header];
 
     if (!expanded)
         return;
@@ -235,7 +289,7 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
         [thoughtView.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:10.0],
         [thoughtView.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-10.0],
     ]];
-    [_blocksStack addArrangedSubview:container];
+    [_nextBlocks addObject:container];
 }
 
 - (void)thinkingToggleTapped:(id)sender {
@@ -263,9 +317,18 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
 
     for (ISHMarkdownBlock *block in blocks) {
         if (block.kind == ISHMarkdownBlockKindCode) {
-            [_blocksStack addArrangedSubview:[self codeViewForBlock:block font:codeFont textColor:textColor bgColor:codeBubbleColor]];
+            [_nextBlocks addObject:[self codeViewForBlock:block font:codeFont textColor:textColor bgColor:codeBubbleColor]];
         } else if (block.attributedText.length > 0) {
-            [_blocksStack addArrangedSubview:[self selectableTextViewWithAttributedText:block.attributedText]];
+            ISHLLMProseView *prose = _spareProse.firstObject;
+            if (prose != nil)
+                [_spareProse removeObjectAtIndex:0];
+            else
+                prose = [self selectableTextViewWithAttributedText:block.attributedText];
+            if (![prose.sourceText isEqualToAttributedString:block.attributedText]) {
+                prose.sourceText = block.attributedText;
+                prose.attributedText = block.attributedText;
+            }
+            [_nextBlocks addObject:prose];
         }
     }
     if (caption.length > 0) {
@@ -274,9 +337,9 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
         captionLabel.font = ISHMarkdownFontWithTraits([baseFont fontWithSize:baseFont.pointSize - 1.0], UIFontDescriptorTraitItalic);
         captionLabel.textColor = secondaryColor;
         captionLabel.text = caption;
-        [_blocksStack addArrangedSubview:captionLabel];
+        [_nextBlocks addObject:captionLabel];
     }
-    if (_blocksStack.arrangedSubviews.count == 0) {
+    if (_nextBlocks.count == 0) {
         // Should not normally happen (callers skip empty messages), but an
         // empty bubble with no intrinsic height would collapse to nothing.
         UILabel *label = [UILabel new];
@@ -284,16 +347,18 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
         label.font = baseFont;
         label.textColor = secondaryColor;
         label.text = @" ";
-        [_blocksStack addArrangedSubview:label];
+        [_nextBlocks addObject:label];
     }
+    [self showNextBlocks];
 }
 
 // Non-editable, non-scrolling UITextView standing in for a UILabel -- looks
 // identical (clear background, no insets, sizes to its content within the
 // stack) but natively supports long-press-to-select and Copy, which UILabel
 // never does.
-- (UITextView *)selectableTextViewWithAttributedText:(NSAttributedString *)attributedText {
-    UITextView *textView = [UITextView new];
+- (ISHLLMProseView *)selectableTextViewWithAttributedText:(NSAttributedString *)attributedText {
+    ISHLLMProseView *textView = [ISHLLMProseView new];
+    textView.sourceText = attributedText;
     textView.translatesAutoresizingMaskIntoConstraints = NO;
     textView.editable = NO;
     textView.scrollEnabled = NO;
@@ -306,14 +371,27 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
 }
 
 // A non-wrapping, horizontally scrolling monospace view for one fenced code
-// block, with a small Copy button pinned to its top-right corner. The
-// scroll view's height is tied to its content (the label's natural height),
-// so only the horizontal axis ever scrolls -- the standard recipe for a
-// self-sizing horizontal scroll view inside a self-sizing table cell.
-- (UIView *)codeViewForBlock:(ISHMarkdownBlock *)block font:(UIFont *)font textColor:(UIColor *)textColor bgColor:(UIColor *)bgColor {
-    UIView *container = [UIView new];
-    container.translatesAutoresizingMaskIntoConstraints = NO;
+// block, with a small Copy button pinned to its top-right corner. The scroll
+// view's height is tied to its content (the code's own height), so only the
+// horizontal axis ever scrolls -- the standard recipe for a self-sizing
+// horizontal scroll view inside a self-sizing table cell.
+- (ISHLLMCodeBlockView *)codeViewForBlock:(ISHMarkdownBlock *)block font:(UIFont *)font textColor:(UIColor *)textColor bgColor:(UIColor *)bgColor {
+    ISHLLMCodeBlockView *container = _spareCode.firstObject;
+    if (container != nil)
+        [_spareCode removeObjectAtIndex:0];
+    else
+        container = [self makeCodeBlockView];
     container.backgroundColor = bgColor;
+    [container.codeView setCode:block.code ?: @"" font:font color:textColor];
+    container.codeCopyButton.payload = block.code ?: @"";
+    container.languageLabel.textColor = textColor;
+    container.languageLabel.text = block.language;
+    return container;
+}
+
+- (ISHLLMCodeBlockView *)makeCodeBlockView {
+    ISHLLMCodeBlockView *container = [ISHLLMCodeBlockView new];
+    container.translatesAutoresizingMaskIntoConstraints = NO;
     container.layer.cornerRadius = 8.0;
     container.layer.masksToBounds = YES;
 
@@ -323,52 +401,51 @@ static UIFont *ISHLLMMonospaceFont(CGFloat size) {
     scroll.alwaysBounceHorizontal = YES;
     [container addSubview:scroll];
 
-    UILabel *label = [UILabel new];
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    label.font = font;
-    label.textColor = textColor;
-    label.numberOfLines = 0;
-    label.text = block.code;
-    [scroll addSubview:label];
+    ISHLLMCodeTextView *code = [ISHLLMCodeTextView new];
+    code.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:code];
+    container.codeView = code;
 
-    ISHLLMCopyButton *copyButton = [self copyButtonWithPayload:block.code ?: @""];
+    ISHLLMCopyButton *copyButton = [self copyButtonWithPayload:@""];
     [container addSubview:copyButton];
+    container.codeCopyButton = copyButton;
+
+    UILabel *languageLabel = [UILabel new];
+    languageLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    languageLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption2];
+    languageLabel.alpha = 0.6;
+    [container addSubview:languageLabel];
+    container.languageLabel = languageLabel;
 
     // Always reserve a header band for the Copy button, whether or not there's
     // a language tag -- code with no language tag is the common case, and
     // skimping on this space here previously let the button overlap (and
     // visually vanish behind) the first line of scrolling code.
     CGFloat headerHeight = 30.0;
-    NSMutableArray<NSLayoutConstraint *> *constraints = [NSMutableArray arrayWithArray:@[
+    // As wide as the code, up to the bubble's own limit: a scroll view asks for
+    // no width, so a block under a short sentence was as narrow as the sentence.
+    NSLayoutConstraint *codeWidth = [scroll.frameLayoutGuide.widthAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.widthAnchor];
+    codeWidth.priority = UILayoutPriorityDefaultHigh - 1; // over the prose hugging its text
+    [NSLayoutConstraint activateConstraints:@[
+        codeWidth,
         [scroll.topAnchor constraintEqualToAnchor:container.topAnchor constant:headerHeight],
         [scroll.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-8.0],
         [scroll.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
         [scroll.heightAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.heightAnchor],
 
-        [label.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
-        [label.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
-        [label.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:10.0],
-        [label.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-10.0],
-        [label.heightAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.heightAnchor],
+        [code.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [code.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [code.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:10.0],
+        [code.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-10.0],
+        [code.heightAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.heightAnchor],
 
         [copyButton.centerYAnchor constraintEqualToAnchor:container.topAnchor constant:headerHeight / 2.0],
         [copyButton.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-6.0],
+
+        [languageLabel.centerYAnchor constraintEqualToAnchor:container.topAnchor constant:headerHeight / 2.0],
+        [languageLabel.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:10.0],
     ]];
-    if (block.language.length > 0) {
-        UILabel *languageLabel = [UILabel new];
-        languageLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        languageLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption2];
-        languageLabel.textColor = textColor;
-        languageLabel.alpha = 0.6;
-        languageLabel.text = block.language;
-        [container addSubview:languageLabel];
-        [constraints addObjectsFromArray:@[
-            [languageLabel.centerYAnchor constraintEqualToAnchor:container.topAnchor constant:headerHeight / 2.0],
-            [languageLabel.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:10.0],
-        ]];
-    }
-    [NSLayoutConstraint activateConstraints:constraints];
     return container;
 }
 
@@ -467,6 +544,7 @@ static const CGFloat kISHLLMMaximumTextScale = 3.0;
     UIButton *_sendButton;
     ISHLLMAgent *_agent; // the chat on screen; it keeps working when another is shown
     BOOL _viewing;       // on screen, so its finished replies count as seen
+    BOOL _streamRefreshPending; // a redraw of the reply that is arriving is on its way
     BOOL _transcriptWasAtBottom; // sampled before each layout pass
     CGFloat _transcriptLaidOutHeight;
 
@@ -759,9 +837,21 @@ static const CGFloat kISHLLMMaximumTextScale = 3.0;
 }
 
 - (void)agent:(ISHLLMAgent *)agent didUpdateStreamingMessageAtIndex:(NSUInteger)index {
-    (void) agent;
     (void) index;
-    [self reloadLastRowAndScroll:YES];
+    // A model can send dozens of pieces a second, and each redraw costs as much
+    // as the reply is long: ten a second is plenty to watch.
+    if (_streamRefreshPending)
+        return;
+    _streamRefreshPending = YES;
+    __weak __typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong __typeof(weakSelf) self = weakSelf;
+        if (self == nil)
+            return;
+        self->_streamRefreshPending = NO;
+        if (self->_agent == agent)
+            [self reloadLastRowAndScroll:YES];
+    });
 }
 
 - (void)agentStatusDidChange:(ISHLLMAgent *)agent {
@@ -2016,8 +2106,15 @@ static NSString *ISHLLMSkillsReport(NSArray<ISHLLMSkill *> *found, NSArray<ISHLL
     if (rows <= 0)
         return;
     NSIndexPath *path = [NSIndexPath indexPathForRow:rows - 1 inSection:0];
+    ISHLLMChatMessageCell *cell = [_transcriptTable cellForRowAtIndexPath:path];
     [UIView performWithoutAnimation:^{
-        [self->_transcriptTable reloadRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationNone];
+        if (cell != nil) {
+            // In place: a reload would build the whole message again.
+            [self configureCell:cell forMessageAtIndex:self->_visibleMessageIndices[(NSUInteger) path.row].unsignedIntegerValue];
+            [self->_transcriptTable performBatchUpdates:nil completion:nil]; // measures the row again
+        } else {
+            [self->_transcriptTable reloadRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationNone];
+        }
     }];
     if (scroll)
         [self scrollTranscriptToBottomAnimated:NO];
@@ -2091,6 +2188,7 @@ static NSString *ISHLLMSkillsReport(NSArray<ISHLLMSkill *> *found, NSArray<ISHLL
     cell.thinkingToggleHandler = ^{
         [weakSelf toggleThinkingExpandedForMessageIndex:messageIndex];
     };
+    [cell beginConfiguring];
     [cell configureThinkingWithText:thinkingText
                          inProgress:thinkingOpen
                            expanded:[_expandedThinkingIndices containsObject:@(messageIndex)]

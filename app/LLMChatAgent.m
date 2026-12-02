@@ -74,6 +74,8 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
     NSURLSessionDataTask *_activeTask;
     NSURLSessionDataTask *_auxiliaryTask;
     int _activeStreamFD;
+    NSUInteger _streamingIndex;        // the message a reply is arriving into, or NSNotFound
+    CFAbsoluteTime _nextStreamingSave; // when it is next worth saving
     NSDictionary<NSString *, NSString *> *_requestDestination; // snapshot for the reply in flight
     NSMutableArray<void (^)(void)> *_idleActions;
     NSMutableArray<NSString *> *_queuedPrompts;
@@ -102,6 +104,11 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
 - (instancetype)initWithSessionEntry:(NSDictionary<NSString *, id> *)entry {
     if ((self = [super init])) {
         _messages = [NSMutableArray array];
+        _streamingIndex = NSNotFound;
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(saveStreamingReply)
+                                                   name:UIApplicationWillResignActiveNotification object:nil];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(saveStreamingReply)
+                                                   name:UIApplicationDidEnterBackgroundNotification object:nil];
         _observers = [NSHashTable weakObjectsHashTable];
         _idleActions = [NSMutableArray array];
         _queuedPrompts = [NSMutableArray array];
@@ -124,7 +131,11 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
     _titleIsAutomatic = ![entry[@"titleIsCustom"] boolValue];
     _parentSessionID = [ISHLLMStringValue(entry, @"parent") copy];
     _lastKnownSessionUpdate = [entry[@"updated"] isKindOfClass:NSNumber.class] ? [entry[@"updated"] doubleValue] : 0.0;
-    [_messages setArray:ISHLLMLoadSessionMessages(_sessionID)];
+    [_messages setArray:ISHLLMMessagesWithInterruptedRepliesClosed(ISHLLMLoadSessionMessages(_sessionID), ^BOOL(NSString *content) {
+        BOOL open = NO;
+        (void) ISHLLMSplitThinkingFromContent(content, [NSMutableArray array], &open);
+        return open;
+    })];
     NSString *workingDirectory = ISHLLMStringValue(entry, @"workingDirectory");
     _toolContext.workingDirectory = workingDirectory.length > 0 ? workingDirectory : ISHLLMAgentManager.shared.guestHomeDirectory;
 }
@@ -339,6 +350,7 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
         [self setPhase:ISHLLMAgentPhaseContacting detail:nil];
         return;
     }
+    _streamingIndex = NSNotFound;
     _requestDestination = nil;
     _runningToolName = nil;
     if (wasSending) {
@@ -556,7 +568,7 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
     // it back would resurrect the transcript as an orphan.
     if (ISHLLMSessionEntryWithID(_sessionID) == nil)
         return;
-    ISHLLMWriteSessionMessages(_sessionID, _messages);
+    ISHLLMWriteSessionMessages(_sessionID, ISHLLMMessagesWithReplyArrivingAtIndex(_messages, _streamingIndex));
     NSMutableDictionary<NSString *, id> *updates = [NSMutableDictionary dictionary];
     updates[@"updated"] = @(NSDate.date.timeIntervalSince1970);
     updates[@"count"] = @(_messages.count);
@@ -574,6 +586,25 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
     ISHLLMUpdateSessionEntry(_sessionID, updates);
     if (titleChanged)
         [self notifyMetadata];
+}
+
+// A reply is otherwise saved when it is complete, and one that was still
+// arriving when the app ended was lost whole. Every two seconds while it
+// arrives (less often when a save is slow: a long chat is written whole), and
+// whenever the app leaves the front.
+- (void)saveStreamingReplyIfDue {
+    if (_streamingIndex == NSNotFound || CFAbsoluteTimeGetCurrent() < _nextStreamingSave)
+        return;
+    [self saveStreamingReply];
+}
+
+- (void)saveStreamingReply {
+    if (_streamingIndex == NSNotFound)
+        return;
+    CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
+    [self saveTranscript];
+    CFAbsoluteTime end = CFAbsoluteTimeGetCurrent();
+    _nextStreamingSave = end + MAX(2.0, 20.0 * (end - start));
 }
 
 - (void)reloadIfChangedOnDisk {
@@ -660,6 +691,7 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
     _messages[index] = message;
     [self updateStreamingPhaseForContent:message[@"content"]];
     [self notifyStreamingAtIndex:index];
+    [self saveStreamingReplyIfDue];
 }
 
 - (void)appendStreamingAssistantChunk:(NSString *)chunk toMessageAtIndex:(NSUInteger)index {
@@ -671,9 +703,11 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
     _messages[index] = message;
     [self updateStreamingPhaseForContent:content];
     [self notifyStreamingAtIndex:index];
+    [self saveStreamingReplyIfDue];
 }
 
 - (void)finalizeStreamingAssistantMessageAtIndex:(NSUInteger)index {
+    _streamingIndex = NSNotFound;
     if (index >= _messages.count)
         return;
     NSMutableDictionary<NSString *, id> *message = [_messages[index] mutableCopy];
@@ -687,11 +721,15 @@ static const NSUInteger kISHLLMMaxRunningSubagents = 4;
 
 - (NSUInteger)addStreamingPlaceholder {
     [_messages addObject:@{@"role": @"assistant", @"content": @""}];
+    _streamingIndex = _messages.count - 1;
+    _nextStreamingSave = CFAbsoluteTimeGetCurrent() + 2.0;
     [self notifyMessages];
     return _messages.count - 1;
 }
 
 - (void)removeMessageAtIndex:(NSUInteger)index {
+    if (index == _streamingIndex)
+        _streamingIndex = NSNotFound;
     if (index < _messages.count)
         [_messages removeObjectAtIndex:index];
 }

@@ -127,10 +127,36 @@ static void test_anthropic(void) {
     CHECK(ISHLLMAnthropicMessageFromResponse(c.response, &error, NULL) == nil && [error containsString:@"overloaded_error"], "stream error event reported: %s", error.UTF8String);
 }
 
+static void test_interrupted(void) {
+    NSDictionary *user = @{@"role": @"user", @"content": @"hi"};
+    NSDictionary *reply = @{@"role": @"assistant", @"content": @"one"};
+    NSDictionary *blank = @{@"role": @"assistant", @"content": @""};
+    BOOL (^thinking)(NSString *) = ^BOOL(NSString *content) { return [content hasPrefix:@"<think>"] && ![content containsString:@"</think>"]; };
+
+    CHECK([ISHLLMMessagesWithReplyArrivingAtIndex(@[user, reply], NSNotFound) isEqual:(@[user, reply])], "no reply arriving: as they are");
+    CHECK([ISHLLMMessagesWithReplyArrivingAtIndex(@[user, blank], 1) isEqual:@[user]], "a reply with no text yet is left out");
+
+    NSArray *saved = ISHLLMMessagesWithReplyArrivingAtIndex(@[user, reply], 1);
+    CHECK(saved.count == 2 && [saved[0] isEqual:user] && ![saved[1] isEqual:reply], "the arriving reply is marked");
+    NSArray *loaded = ISHLLMMessagesWithInterruptedRepliesClosed(saved, thinking);
+    CHECK([loaded[1] isEqual:(@{@"role": @"assistant", @"content": @"one\n\n(interrupted)"})], "marked reply closed: %s", [loaded[1] description].UTF8String);
+    CHECK([loaded[0] isEqual:user], "other messages untouched");
+    CHECK([ISHLLMMessagesWithInterruptedRepliesClosed(@[user, reply], thinking) isEqual:(@[user, reply])], "a finished chat loads as it was");
+    CHECK([ISHLLMMessagesWithInterruptedRepliesClosed(loaded, thinking) isEqual:loaded], "closed once only");
+
+    NSArray *(^interrupt)(NSString *) = ^NSArray *(NSString *content) {
+        return ISHLLMMessagesWithInterruptedRepliesClosed(ISHLLMMessagesWithReplyArrivingAtIndex(@[@{@"role": @"assistant", @"content": content}], 0), thinking);
+    };
+    CHECK([interrupt(@"a\n```html\n<p>")[0][@"content"] isEqual:@"a\n```html\n<p>\n```\n\n(interrupted)"], "an open fence is closed");
+    CHECK([interrupt(@"a\n```\nx\n```\nb")[0][@"content"] isEqual:@"a\n```\nx\n```\nb\n\n(interrupted)"], "a closed fence is left");
+    CHECK([interrupt(@"<think>hm")[0][@"content"] isEqual:@"<think>hm\n</think>\n\n(interrupted)"], "an open thought is closed");
+}
+
 int main(void) {
     @autoreleasepool {
         test_openai();
         test_anthropic();
+        test_interrupted();
     }
     if (failures == 0)
         printf("llm_stream: all passed\n");

@@ -44,4 +44,17 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL finished;
 @end
 
+// A chat's messages as they go to disk while a reply is arriving into the one
+// at `index` (NSNotFound: none is). That message is marked as unfinished; one
+// with no text yet is left out.
+NSArray<NSDictionary<NSString *, id> *> *ISHLLMMessagesWithReplyArrivingAtIndex(NSArray<NSDictionary<NSString *, id> *> *messages,
+                                                                                NSUInteger index);
+
+// The other way, when a chat is loaded: a reply marked unfinished is one the
+// app ended in the middle of. The mark comes off, an open code fence is
+// closed, so is a thought (`thinkingOpen` says whether one is open), and
+// "(interrupted)" is added.
+NSArray<NSDictionary<NSString *, id> *> *ISHLLMMessagesWithInterruptedRepliesClosed(NSArray<NSDictionary<NSString *, id> *> *messages,
+                                                                                    BOOL (^thinkingOpen)(NSString *content));
+
 NS_ASSUME_NONNULL_END

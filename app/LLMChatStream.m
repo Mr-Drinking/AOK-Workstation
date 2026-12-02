@@ -190,3 +190,56 @@ static NSString *ISHLLMStreamString(id value) {
 }
 
 @end
+
+#pragma mark - Replies saved while they arrive
+
+static NSString *const kISHLLMUnfinishedKey = @"unfinished";
+
+NSArray<NSDictionary<NSString *, id> *> *ISHLLMMessagesWithReplyArrivingAtIndex(NSArray<NSDictionary<NSString *, id> *> *messages,
+                                                                                NSUInteger index) {
+    if (index >= messages.count)
+        return messages;
+    NSMutableArray<NSDictionary<NSString *, id> *> *saved = [messages mutableCopy];
+    NSString *content = messages[index][@"content"];
+    if (![content isKindOfClass:NSString.class] || content.length == 0) {
+        [saved removeObjectAtIndex:index];
+        return saved;
+    }
+    NSMutableDictionary<NSString *, id> *message = [messages[index] mutableCopy];
+    message[kISHLLMUnfinishedKey] = @"1";
+    saved[index] = message;
+    return saved;
+}
+
+static NSString *ISHLLMContentOfInterruptedReply(NSString *content, BOOL thinkingOpen) {
+    // The renderer's own rule for a fence: a line starting with ``` or ~~~
+    // opens one, and the next such line closes it.
+    BOOL inFence = NO;
+    for (NSString *line in [content componentsSeparatedByString:@"\n"]) {
+        NSString *trimmed = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if ([trimmed hasPrefix:@"```"] || [trimmed hasPrefix:@"~~~"])
+            inFence = !inFence;
+    }
+    if (inFence)
+        content = [content stringByAppendingString:@"\n```"];
+    if (thinkingOpen)
+        content = [content stringByAppendingString:@"\n</think>"];
+    return [content stringByAppendingString:@"\n\n(interrupted)"];
+}
+
+NSArray<NSDictionary<NSString *, id> *> *ISHLLMMessagesWithInterruptedRepliesClosed(NSArray<NSDictionary<NSString *, id> *> *messages,
+                                                                                    BOOL (^thinkingOpen)(NSString *content)) {
+    NSMutableArray<NSDictionary<NSString *, id> *> *loaded = [NSMutableArray arrayWithCapacity:messages.count];
+    for (NSDictionary<NSString *, id> *message in messages) {
+        if (message[kISHLLMUnfinishedKey] == nil) {
+            [loaded addObject:message];
+            continue;
+        }
+        NSMutableDictionary<NSString *, id> *closed = [message mutableCopy];
+        [closed removeObjectForKey:kISHLLMUnfinishedKey];
+        NSString *content = [message[@"content"] isKindOfClass:NSString.class] ? message[@"content"] : @"";
+        closed[@"content"] = ISHLLMContentOfInterruptedReply(content, thinkingOpen(content));
+        [loaded addObject:closed];
+    }
+    return loaded;
+}

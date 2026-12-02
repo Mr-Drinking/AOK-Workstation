@@ -49,6 +49,10 @@
 //                                 a busy one asks first)
 //    llm-destination <text>       switch the chat to the saved destination whose
 //                                 id is <text>, or whose name or model has it
+//    llm-test-server <url>        save a destination named "AOK test" for that
+//                                 server, with no key, and switch the chat to it
+//    llm-test-server-remove       remove it again (the survivor is selected)
+//    llm-delete-chat <title>      delete the chat on screen, if it has that title
 //    llm-dump                     the chat on screen: its window and whether it
 //                                 is shown, its messages, state, destination
 //                                 (no key), the destinations, and the skills
@@ -116,6 +120,7 @@
 - (void)startNewChat;
 - (void)clearTranscript:(id)sender;
 - (void)switchToDestinationWithID:(NSString *)destinationID;
+- (void)switchToSessionWithID:(NSString *)sessionID;
 @end
 
 // ISHWorkspaceTerminalTabsViewController's, likewise private.
@@ -124,6 +129,7 @@
 @end
 
 static NSString *const ISHWorkspaceTestNotification = @"app.ish.iSH-AOK.workspace-test";
+static NSString *const ISHWorkspaceTestServerID = @"aok-test-server";
 static const void *ISHWorkspaceTestIdKey = &ISHWorkspaceTestIdKey;
 static NSInteger ISHWorkspaceTestNextId = 1;
 
@@ -579,6 +585,31 @@ static void ISHWorkspaceTestRun(NSString *line) {
         }
         if ([verb isEqualToString:@"llm-clear"]) {
             [chat clearTranscript:nil];
+            answer(YES, nil);
+            return;
+        }
+        if ([verb isEqualToString:@"llm-test-server"] && text.length > 0) {
+            ISHLLMSaveDestination(@{kISHLLMDestinationID: ISHWorkspaceTestServerID, kISHLLMDestinationName: @"AOK test",
+                                    kISHLLMDestinationProvider: @"Custom", kISHLLMDestinationURL: text,
+                                    kISHLLMDestinationModel: @"fake-model", kISHLLMDestinationAPIKey: @""});
+            [chat switchToDestinationWithID:ISHWorkspaceTestServerID];
+            answer(YES, nil);
+            return;
+        }
+        if ([verb isEqualToString:@"llm-test-server-remove"]) {
+            answer(ISHLLMDeleteDestinationWithID(ISHWorkspaceTestServerID), @"it is not there, or is the only one");
+            return;
+        }
+        if ([verb isEqualToString:@"llm-delete-chat"] && text.length > 0) {
+            // Named, so a mistake cannot delete someone's chat.
+            ISHLLMAgent *agent = [chat valueForKey:@"_agent"];
+            if (![agent.title isEqualToString:text]) {
+                answer(NO, @"the chat on screen has another title");
+                return;
+            }
+            NSString *nextSessionID = ISHLLMDeleteSession(agent.sessionID);
+            [ISHLLMAgentManager.shared forgetSessionID:agent.sessionID];
+            [chat switchToSessionWithID:nextSessionID];
             answer(YES, nil);
             return;
         }

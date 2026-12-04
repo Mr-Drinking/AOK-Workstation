@@ -36,6 +36,12 @@ void jitprof_note_fused(struct jitprof_block *block, unsigned how);
 // whether or not it made one of them (it fuses the first pair it comes to,
 // and a fused step is not the head of another): how as above, as thousands.
 void jitprof_note_fusable(struct jitprof_block *block, unsigned how);
+// arm64: the step just noted could take its first (how = 1) or second (2)
+// operand from the host register the step before it leaves its result in,
+// whatever the two gadgets -- what a stitched gadget's body may forward
+// (jit/gen.c's arm64_chain_fw; docs/gadget_stitching_plan.md). As ten
+// thousands.
+void jitprof_note_chain(struct jitprof_block *block, unsigned how);
 // Write the file (main.c's cli_halt); no-op unless ISH_JIT_PROFILE.
 void jitprof_dump(void);
 

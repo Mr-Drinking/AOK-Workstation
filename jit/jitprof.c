@@ -197,3 +197,8 @@ void jitprof_note_fusable(struct jitprof_block *block, unsigned how) {
     if (block != NULL && block->ns >= 3)
         block->steps[block->ns - 1] += 1000 * how;
 }
+
+void jitprof_note_chain(struct jitprof_block *block, unsigned how) {
+    if (block != NULL && block->ns >= 3)
+        block->steps[block->ns - 1] += 10000 * how;
+}

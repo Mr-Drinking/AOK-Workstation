@@ -270,7 +270,8 @@ void jit_note_shared_write(struct jit *jit, const struct pt_entry *entry);
 // bodies and dispatches once (jit/guest-arm64/stitch.inc, from stitch.tab;
 // docs/gadget_stitching_plan.md). With it on, a block's steps are fused when
 // the block ends (gen.c's arm64_block_fuse): stitched runs first, then the
-// pairs, as `pair` and `fwd` say, on what is left. Starts off (arm64_fuse_seed).
+// pairs, as `pair` and `fwd` say, on what is left. `fwd` also lets a stitched
+// body take an operand from the body before it (the table's "+n"/"+m").
 #define JIT_FUSE_A64_STITCH (1u << 10)
 #define JIT_FUSE_A64_ALL (JIT_FUSE_A64_BCOND | JIT_FUSE_A64_LDST | \
                           JIT_FUSE_A64_LDCMP | JIT_FUSE_A64_RETCACHE | \

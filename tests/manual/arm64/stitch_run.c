@@ -10,7 +10,13 @@
 //     have committed their results, the ones after have not run, the fault is
 //     reported at the faulting instruction's address, and after the handler
 //     repairs the page the run finishes;
-//   - a branch, a call or a return as the last body goes the right way.
+//   - a branch, a call or a return as the last body goes the right way;
+//   - forwarding: a body that takes an operand from the host register the
+//     body before it left its result in (x12 for what computes, x17 for what
+//     loads), into its first or its second operand, gets the same value as
+//     from the guest register -- and where the operand is another register,
+//     the same run without forwarding is used. The families no fused pair
+//     forwards to (madd, the multiplies long, mvn, a write-back pair) are here.
 //
 // The separator is `csel x9, x9, x9, eq`: a gadget with no body in frag.h, so
 // a run stops at it. (A nop puts nothing in the stream and keeps nothing
@@ -27,7 +33,7 @@
 //
 // Reached: /proc/ish/arm64_stitch counts the stitched gadgets made, and the
 // steps they took in. Each case's first call translates it, and must make its
-// stitched gadget, whole. The stitch bit starts off, so the test turns it on
+// stitched gadget, whole. Where the stitch bit is off, the test turns it on
 // for itself where it can (as root) and back off at the end; `--as-is` leaves
 // it as it is. Where /proc/ish/arm64_stitch is missing or the bit stays off,
 // the values are still checked and this is not.
@@ -223,9 +229,37 @@ struct st { uint64_t a, b, c, nzcv, p, mem[6]; };
 #define R_br(I, T) T("adr x10, 1f\n" SEP) I("add x13, x17, #1") I("add x3, x13, #1") I("br x10") \
     T("mov x3, #111\n" "1:\n")
 
+// forwarding: the same two gadgets forwarding into the first operand, the
+// second, and neither (the table has all three); then a 32-bit result into a
+// 64-bit read and back; then past a store, which leaves nothing to forward.
+// (Register 31 never reaches a body that forwards: the translator sends it to
+// the generic gadgets.)
+#define R_fwshape(I, T) I("add x13, x17, #5") I("sub x3, x13, x17") T(SEP "str x3, [x5, #40]\n" SEP) \
+    I("add x13, x17, #7") I("sub x3, x17, x13") T(SEP "str x3, [x5, #32]\n" SEP) \
+    I("add x13, x17, #9") I("sub x3, x10, x17") T(SEP "str x3, [x5, #24]\n" SEP) \
+    I("add w13, w17, #1") I("add x3, x13, #1") I("add x13, x17, #1") I("add w3, w13, #1") T(SEP "str x3, [x5, #16]\n" SEP) \
+    I("add x13, x17, #1") I("str x13, [x5, #40]") I("add x3, x13, #2")
+// from a load (x17): into each kind of operand; a base (the address goes
+// back out of memory and x13, or the two versions would differ)
+#define R_fwload(I, T) I("ldr x13, [x5]") I("add x3, x13, #1") I("ldr w13, [x5, #8]") I("add x3, x3, w13, uxtw") \
+    I("ldr x13, [x5, #16]") I("eor x3, x3, x13, lsl #3") I("ldrsb x13, [x5, #15]") I("sub x3, x3, x13") \
+    I("add x13, x5, #8") I("ldr x3, [x13]") I("str x5, [x5, #40]") I("ldr x13, [x5, #40]") I("ldr x3, [x13, #8]") \
+    I("sub x13, x13, x5") I("str x13, [x5, #40]")
+// into stores: the value and the base, register offsets, a write-back pair's base
+#define R_fwstore(I, T) I("ldr x13, [x5]") I("str x13, [x5, #16]") I("add x13, x5, #8") I("str x17, [x13, #16]") \
+    I("mov x10, #1") I("add x13, x17, #3") I("str x13, [x5, x10, lsl #3]") I("ldr x13, [x5, #24]") \
+    I("str x13, [x5, x10, lsl #3]") I("ldr w3, [x5, #4]") I("strb w3, [x5, x10]") I("add x10, x5, #8") \
+    I("stp x17, x13, [x10, #8]!") I("sub x3, x10, x5") I("ldr x13, [x10, #8]")
+#define R_fwmul(I, T) I("add x13, x17, #3") I("mul x3, x13, x17") I("madd x13, x17, x3, x13") I("umull x3, w13, w17") \
+    I("smull x13, w17, w3") I("mvn x3, x13") I("smulh x13, x3, x17") I("umulh x3, x17, x13")
+// the carry in from a load, flags made from forwarded operands; a load into a
+// branch (a's low half: zero for the first input only)
+#define R_fwflags(I, T) I("ldr x13, [x5]") I("adc x3, x13, xzr") I("adds x13, x3, x17") I("adc x3, x13, x13") \
+    I("sbcs x13, x3, x17") I("ldur w3, [x5, #-40]") I("cbz w3, 1f") TWO_WAYS(T)
+
 VCASE(alu64) VCASE(alu32) VCASE(ext) VCASE(flags) VCASE(mul) VCASE(const) VCASE(ldst) VCASE(ldx)
 VCASE(pair) VCASE(long) VCASE(cbz) VCASE(cbnzw) VCASE(tbnz) VCASE(cmpi) VCASE(cmpr32) VCASE(bcond)
-VCASE(b) VCASE(call) VCASE(br)
+VCASE(b) VCASE(call) VCASE(br) VCASE(fwshape) VCASE(fwload) VCASE(fwstore) VCASE(fwmul) VCASE(fwflags)
 
 static const struct {
     const char *name;
@@ -236,7 +270,8 @@ static const struct {
 #define V(n, r, folded) {#n, n##_run, n##_split, r, (0 R_##n(I_COUNT, T_COUNT)) - folded},
     V(alu64, 1, 0) V(alu32, 1, 0) V(ext, 1, 0) V(flags, 1, 0) V(mul, 1, 0) V(const, 1, 0) V(ldst, 1, 0)
     V(ldx, 1, 0) V(pair, 1, 0) V(long, 1, 0) V(cbz, 1, 0) V(cbnzw, 1, 0) V(tbnz, 1, 0) V(cmpi, 1, 1)
-    V(cmpr32, 1, 1) V(bcond, 1, 0) V(b, 1, 0) V(call, 2, 0) V(br, 1, 0)
+    V(cmpr32, 1, 1) V(bcond, 1, 0) V(b, 1, 0) V(call, 2, 0) V(br, 1, 0) V(fwshape, 5, 0)
+    V(fwload, 1, 0) V(fwstore, 1, 0) V(fwmul, 1, 0) V(fwflags, 1, 0)
 #undef V
 };
 
@@ -343,6 +378,9 @@ FCASE(f_ldp,    "add x13, x17, #0\n", "ldp x3, x10, [x5]", "add x13, x3, x10\n")
 FCASE(f_ldx,    "mov x10, #2\n add x13, x17, #1\n", "ldr x3, [x5, x10, lsl #3]", "add x13, x13, x3\n")
 FCASE(f_deep,   ADD10, "ldr x3, [x5]", ADD10)
 FCASE(f_pre,    "add x13, x17, #1\n", "stp x3, x13, [x5, #16]!", "add x3, x5, #0\n")
+// the body that faults took its base or its value from the one before it
+FCASE(f_fwbase, "add x13, x5, #8\n", "ldr x3, [x13]", "add x13, x3, #1\n")
+FCASE(f_fwval,  "ldr x13, [x17]\n", "str x13, [x5, #8]", "add x3, x13, #1\n")
 
 static unsigned lines(const char *text) {
     unsigned n = 0;
@@ -433,6 +471,12 @@ static int faults(void) {
         // A writeback that faults has not moved its base.
         failures += fault_case("alu;STP!;alu", f_pre, f_pre_f, f_pre_text, good, bad, 16, NULL,
                 0x333, g + 1, 0, b + 16, g + 1, b + 16, r);
+        // The body that faults forwarded its base, or its value: the one
+        // before it has committed what it forwarded.
+        failures += fault_case("alu;LD<-;alu", f_fwbase, f_fwbase_f, f_fwbase_text, good, bad, 8, NULL,
+                0x333, b + 8, 0, 0xb1, 0xb2, b, r);
+        failures += fault_case("ld;ST<-;alu", f_fwval, f_fwval_f, f_fwval_text, good, bad, 8, NULL,
+                0x333, 0xa0, 0, 0xa1, 0xa0, b, r);
     }
     munmap(good, 2 * PG);
     return failures;

@@ -37,6 +37,11 @@ Every share is of the dispatches with no fusion. Options:
   --emit K FILE     instead of the report: write the K-entry table trained on
                     every profile given, one sequence a line, most valuable
                     first -- jit/guest-arm64/stitch.tab, for tools/gen-stitch.py
+  --no-shape        key runs on the gadgets alone. By default a step after a
+                    run's first is "g+n" or "g+m" when it could take its first
+                    or second operand from the step before it (the profile's
+                    ten-thousands digit, jit/gen.c's arm64_chain_fw): a stitched
+                    body that forwards, as the second of a pair does
   --test-runs LO HI FILE
                     instead of the report: write the runs of the blocks that
                     start at LO..HI (stitch_run --ranges prints them) that follow
@@ -52,6 +57,7 @@ frag = False
 nm_file = None
 top = 0
 emit = None
+shape = True
 test_runs = None
 paths = []
 while args:
@@ -62,6 +68,7 @@ while args:
     elif a == '--sizes': nm_file = args.pop(0)
     elif a == '--top': top = int(args.pop(0))
     elif a == '--emit': emit = (int(args.pop(0)), args.pop(0))
+    elif a == '--no-shape': shape = False
     elif a == '--test-runs': test_runs = (int(args.pop(0), 16), int(args.pop(0), 16), args.pop(0))
     elif a.startswith('--'): sys.exit('unknown option ' + a)
     else: paths.append(a)
@@ -81,7 +88,7 @@ def strip(name):
             return name[len(p):]
     return name
 
-# profile -> list of (count, [(gadget, fused_onto_previous)])
+# profile -> list of (count, [(gadget, fused_onto_previous, forward)])
 profiles = []
 for path in paths:
     blocks = []
@@ -95,12 +102,22 @@ for path in paths:
         steps = []
         for t in p[3:]:
             name, w, c = t.rsplit('/', 2)
-            steps.append((strip(name), (int(c) // 100) % 10 != 0))
+            c = int(c)
+            steps.append((strip(name), (c // 100) % 10 != 0, (c // 10000) % 10 if shape else 0))
         blocks.append((n, steps))
     tag = os.path.basename(path)
     if tag.endswith('.prof'):
         tag = tag[:-5]
     profiles.append((tag, blocks))
+
+def key_of(steps, a, b):
+    """A run's table key: its gadgets, each after the first marked with the
+    operand it could take from the one before it."""
+    return tuple(steps[k][0] + ('+n', '+m')[steps[k][2] - 1] if k > a and steps[k][2] in (1, 2)
+                 else steps[k][0] for k in range(a, b))
+
+def plain(tok):
+    return tok.partition('+')[0]
 
 def runs_of(steps):
     """Split a block's steps into maximal runs: [(start, end)] half-open, each
@@ -132,9 +149,12 @@ if test_runs is not None:
             p = line.split()
             if len(p) < 4 or p[0] != 'arm64g' or not lo <= int(p[2], 16) < hi:
                 continue
-            steps = [(strip(t.rsplit('/', 2)[0]), False) for t in p[3:]]
+            steps = []
+            for t in p[3:]:
+                name, w, c = t.rsplit('/', 2)
+                steps.append((strip(name), False, (int(c) // 10000) % 10 if shape else 0))
             for i, j in runs_of(steps):
-                key = tuple(g for g, _ in steps[i:j])
+                key = key_of(steps, i, j)
                 # csel's step is its condition's gadget, then csel's
                 if j - i >= 2 and i > 0 and steps[i - 1][0] in ('cond_eq', 'csel') and key not in found:
                     found.append(key)
@@ -162,11 +182,11 @@ for tag, blocks in profiles:
     runs = []  # (count, key, steps, a, b) for re-scoring against tables
     for n, steps in blocks:
         none += n * len(steps)
-        pairs += n * sum(1 for (g, f) in steps if not f)
+        pairs += n * sum(1 for (g, f, _) in steps if not f)
         for a, b in runs_of(steps):
             if b - a < 2:
                 continue
-            key = tuple(g for g, _ in steps[a:b])
+            key = key_of(steps, a, b)
             pd = pair_dispatches(steps, a, b)
             s = n * (pd - 1)
             ceil_saved += s
@@ -194,9 +214,11 @@ def frag_cover(key, tab_by_first, maxlen):
     L = len(key)
     while i < L:
         best = 0
-        for cand in tab_by_first.get(key[i], ()):
+        # a piece's first body has none before it to forward from
+        first = plain(key[i])
+        for cand in tab_by_first.get(first, ()):
             l = len(cand)
-            if l > best and l <= L - i and key[i:i + l] == cand:
+            if l > best and l <= L - i and (first,) + key[i + 1:i + l] == cand:
                 best = l
         if best >= 2:
             pieces.append((i, i + best))

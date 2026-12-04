@@ -1,31 +1,42 @@
 # The runs tests/manual/arm64/stitch_run.c stitches, so that it tests stitched
-# gadgets whatever the profiles chose: 28, from a profile of the test.
+# gadgets whatever the profiles chose: 39, from a profile of the test.
 # Written by tools/jitprof-stitch.py --test-runs; tools/gen-stitch.py builds from it.
+load64_fast store64_fast+n ospec_addi64
+ospec_addi64 load64_fast+n ospec_addi64+n
 ospec_addi64 stp64_pre ospec_addi64
-ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 load64_fast ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64
-mov_const ospec_addi64 load64_rxl ospec_addr64
+ospec_addi64 ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n load64_fast ospec_addi64 ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n ospec_addi64+n
+mov_const ospec_addi64 load64_rxl ospec_addr64+m
 ospec_addi64 ldp64_fast ospec_addr64
-ospec_addi64 store64_fast store64_fast ospec_addi64
-ospec_addi64 ospec_addi64 load64_fast
-ospec_addi64 ospec_eorr64 load64_fast ospec_addi64 ospec_addr64
-load64_fast ospec_addi64 ospec_eorr64 ospec_addi64
-ospec_addi64 ospec_addi64 br_cached
-ospec_addi64 ospec_eorr64 ret_cached
-ospec_addi64 ospec_addi64 bl
-ospec_addi64 ospec_addi64 b
-ospec_addsi64 ospec_addi64 bcond_eq
-ospec_addi32 ospec_eorr32 fused_cmpr32_lt
-ospec_addi64 ospec_subi64 fused_cmpi64_hi
-ospec_addi64 ospec_eorr64 tb_nz
-ospec_andi32 ospec_addi32 cbnz_w
-ospec_addi64 ospec_andi64 cbz_x
-ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32
+ospec_addi64 store64_fast+n store64_fast ospec_addi64
+ospec_addi64 ospec_addi64+n load64_fast
+ospec_addi64 ospec_eorr64+n load64_fast ospec_addi64 ospec_addr64+m
+load64_fast ospec_addi64+n ospec_eorr64+n ospec_addi64+n
+load64_fast ospec_adcz64+n ospec_addsr64+n ospec_adc64_nf+n ospec_sbcs64_nf+n load32_fast cbz_w+n
+ospec_addi64 ospec_mul64+n ospec_madd64+m ospec_umull+n ospec_smull+m ospec_mvn64+n ospec_smulh+n ospec_umulh+m
+load64_fast store64_fast+n ospec_addi64 store64_fast+m mov_const ospec_addi64 store64_rxl+n load64_fast store64_rxl+n load32_fast store8_rxl+n ospec_addi64 stp64_pre+n ospec_subr64 load64_fast
+load64_fast ospec_addi64+n load32_fast ospec_add_uxtw64+m load64_fast ospec_eor_lsl64+m loads8_64_fast ospec_subr64+m ospec_addi64 load64_fast+n store64_fast load64_fast load64_fast+n ospec_subr64 store64_fast+n
+ospec_addi64 ospec_subr64+n
+ospec_addi64 ospec_subr64+m
+ospec_addi64 ospec_subr64
+ospec_addi32 ospec_addi64+n ospec_addi64 ospec_addi32+n
+ospec_addi64 store64_fast+n ospec_addi64
+ospec_addi64 ospec_addi64+n br_cached
+ospec_addi64 ospec_eorr64+m ret_cached
+ospec_addi64 ospec_addi64+n bl
+ospec_addi64 ospec_addi64+n b
+ospec_addsi64 ospec_addi64+n bcond_eq
+ospec_addi32 ospec_eorr32+n fused_cmpr32_lt
+ospec_addi64 ospec_subi64+n fused_cmpi64_hi+n
+ospec_addi64 ospec_eorr64+n tb_nz+n
+ospec_andi32 ospec_addi32+n cbnz_w
+ospec_addi64 ospec_andi64+n cbz_x+n
+ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m ospec_addr32 ospec_eor_ror32+m
 ldp64_fast ospec_addr64 stp64_fast ldp64_post stp64_pre ldp64_fast
-mov_const load64_rxl load32_rxl load8_rxu load16_rxs store64_rxl store8_rxl loads32_64_rxu ospec_addr64
-load64_fast load32_fast load8_fast load16_fast loads8_64_fast loads16_32_fast loads32_64_fast store64_fast store32_fast store16_fast store8_fast load64_fast
-mov_const mov_const vspec_umov64 ospec_addr64 vspec_umov32 ospec_addr64
-ospec_mul64 ospec_madd64 ospec_umulh ospec_smulh ospec_msub64 ospec_umull ospec_smull ospec_mul32 ospec_madd32
-ospec_addsr64 ospec_adc64_nf ospec_adcs64_nf ospec_sbc64_nf ospec_sbcs32_nf ospec_adcz32_nf ospec_subsi64 ospec_addsi32 ospec_andsr64 ospec_andsi32
-ospec_sbfm64 ospec_ubfm64 ospec_sbfm64 ospec_add_sxtw64 ospec_sub_uxtw64 ospec_add_uxtb64 ospec_sub_sxth64
-ospec_addi32 ospec_eorr32 ospec_andi32 ospec_add_uxtb32 ospec_sub_sxth32 ospec_ubfm32 ospec_sbfm32 ospec_ornr32 ospec_eon_ror32
-ospec_addi64 ospec_subr64 ospec_eor_lsl64 ospec_orri64 ospec_andr64 ospec_bicr64 ospec_mvn64 ospec_ror64 ospec_addr_lsr64 ospec_subr_asr64
+mov_const load64_rxl+m load32_rxl load8_rxu load16_rxs store64_rxl store8_rxl loads32_64_rxu ospec_addr64+m
+load64_fast load32_fast load8_fast load16_fast loads8_64_fast loads16_32_fast loads32_64_fast store64_fast+n store32_fast store16_fast store8_fast load64_fast
+mov_const mov_const vspec_umov64 ospec_addr64+m vspec_umov32 ospec_addr64+n
+ospec_mul64 ospec_madd64+n ospec_umulh+n ospec_smulh+n ospec_msub64+n ospec_umull+n ospec_smull+n ospec_mul32+n ospec_madd32+n
+ospec_addsr64 ospec_adc64_nf+n ospec_adcs64_nf+n ospec_sbc64_nf+n ospec_sbcs32_nf+n ospec_adcz32_nf+n ospec_subsi64 ospec_addsi32+n ospec_andsr64+n ospec_andsi32+n
+ospec_sbfm64 ospec_ubfm64+n ospec_sbfm64 ospec_add_sxtw64+m ospec_sub_uxtw64+m ospec_add_uxtb64+n ospec_sub_sxth64+n
+ospec_addi32 ospec_eorr32+n ospec_andi32+n ospec_add_uxtb32+n ospec_sub_sxth32+n ospec_ubfm32+n ospec_sbfm32 ospec_ornr32+n ospec_eon_ror32+n
+ospec_addi64 ospec_subr64+n ospec_eor_lsl64+m ospec_orri64 ospec_andr64+m ospec_bicr64+m ospec_mvn64+n ospec_ror64+n ospec_addr_lsr64+n ospec_subr_asr64+n

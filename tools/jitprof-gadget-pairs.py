@@ -25,7 +25,7 @@ if argv and argv[0] == '--fused':
             if len(p) < 4 or p[0] not in ('arm64g', 'riscv64g'): continue
             n = int(p[1]); prev = None
             for t in p[3:]:
-                name, w, c = t.rsplit('/', 2); k = int(c) // 100 % 10; e = int(c) // 1000
+                name, w, c = t.rsplit('/', 2); k = int(c) // 100 % 10; e = int(c) // 1000 % 10
                 tot += n
                 if k:
                     fp[(prev, name, k)] += n; kinds[k] += n

@@ -1,8 +1,11 @@
 # Gadget stitching: a hot run of gadgets as one gadget
 
-Started 2026-12-04. Status: **prototype built** (steps 1-3 below, 2026-12-04):
-correct on the arm64 suite and on its own test; timing has started (see "The
-prototype as built"). docs/TODO.md has the entry.
+Started 2026-12-04. Status: **on by default** since step 5's first form,
+forwarding between adjacent bodies (2026-12-04). It is correct on the arm64
+suite and on its own test, and on the Mac CLI it is 5-10% faster than the pairs
+alone on 7-Zip, Python, gzip and the digests, and flat on gcc (see
+"Forwarding inside a stitched gadget"). Timing on the M4 and the A10X is next.
+docs/TODO.md has the entry.
 
 ## The idea
 
@@ -140,13 +143,13 @@ is 897.
 
 ## The prototype as built (2026-12-04)
 
-Steps 1-3 of the plan below. Nothing of steps 4-7 yet.
+Steps 1-3 of the plan below; step 5's first form is the next section.
 
 **Files.**
 - `jit/guest-arm64/stitch.tab`: the table, the 1024 runs that save the most
   across the 21 profiles of §1-2 (`jitprof-stitch.py --emit 1024`).
-- `jit/guest-arm64/stitch-test.tab`: the 28 runs tests/manual/arm64/stitch_run.c
-  makes, from a profile of the test (`jitprof-stitch.py --test-runs`), so the
+- `jit/guest-arm64/stitch-test.tab`: the runs tests/manual/arm64/stitch_run.c
+  makes (28; 39 since step 5), from a profile of the test (`jitprof-stitch.py --test-runs`), so the
   test tests stitched gadgets whatever the profiles chose.
 - `tools/gen-stitch.py` builds both into `stitch.inc` (assembler, included at
   the end of control.S: per entry `.gadget stitch_<i>`, its bodies from frag.h
@@ -158,7 +161,8 @@ Steps 1-3 of the plan below. Nothing of steps 4-7 yet.
 `stitch` bit on, each step's place in the stream is recorded as it is made,
 instead of the step-by-step pairing. At the block's end:
 1. Left to right, the longest run the table has is stitched. The lookup is a
-   trie over gadget words, built at first use. A run is taken only if every
+   trie over gadget words (since step 5, with each step's forwarding choice),
+   built at first use. A run is taken only if every
    element's step is its gadget and exactly NP_ parameters, because a body
    falls through with `_ip` at the next one's parameters.
 2. What is left is paired as `jit_pair_fuse` pairs it, forwarding included.
@@ -198,7 +202,7 @@ Other rules:
 - The generated files are 800 KB and 410 KB. control.S and gen.c rebuild in
   about 6 s on MBP5.
 
-**Timing, first: not a win yet, so the bit ships off.** Mac CLI, MBP5,
+**Timing, first: not a win, so the bit shipped off.** Mac CLI, MBP5,
 build-o2, alpine-arm64-test, wall times. `stitch=0` and `stitch=1` were
 alternated in one binary, 4 rounds; medians:
 
@@ -231,9 +235,95 @@ So on this core, taking out about 60% of the dispatches the pairs leave in
 forwarding. What pays there is
 keeping results in host registers.
 
-That makes step 5 the next work. The bit starts off (arm64_fuse_seed, as
-riscv64's `rcache` does); `echo stitch=1 > /proc/ish/arm64_jit_fuse` turns it
-on. stitch_run.c turns it on for itself where it can.
+That made step 5 the next work, and the bit started off until it was done.
+
+## Forwarding inside a stitched gadget (2026-12-04)
+
+Step 5's first form, the pairs' own: each body may take one operand from the
+body just before it, in the host register that body left its result in (x12
+for what computes, x17 for what loads), as the second of a pair does (fuse2's
+f2n/f2m). Which operand, if any, is the step's **choice**; a run's choices are
+its **shape**. A body that does not forward is always correct.
+
+- **jitprof** records the choice for every step after a block's first, for any
+  two gadgets: the step token's ten-thousands digit, 1 the first operand, 2 the
+  second (`jitprof_note_chain`, from gen.c's `arm64_chain_note`). It is
+  `jit_pair_forwards`' test, made from each gadget's R_, K_ and OPS_ in pairs.h
+  (gen-stitch.py writes them into stitch.h as `arm64_chain_info`).
+- **jitprof-stitch.py** keys runs on (gadget, choice): `g+n`, `g+m` in
+  stitch.tab for the steps after a run's first. `--no-shape` keys on the
+  gadgets alone.
+- **gen-stitch.py** builds a `+n` body with `fn` (`+m`: `fm`) set to the
+  previous gadget's R_, as fuse2_one does. It refuses a choice the previous
+  gadget's R_ or this one's K_ does not allow.
+- **gen.c**: the trie's key is the gadget word with the choice in its low bits
+  (a gadget is 4-aligned; `arm64_stitch_init` refuses the table otherwise). At
+  each step the walk tries the step's own choice first
+  (`arm64_chain_fw`, under the `fwd` bit), then the same gadget without one.
+
+**What it costs in coverage: nothing to speak of.** The same 15-profile
+analysis as §1 (`--frag`), keyed with and without shapes: every share moves by
+0.7 points or less (7-Zip self 69.5 against 69.6 at K=1024; gcc loo 33.8
+against 33.9). A sequence almost always runs with one shape.
+
+**How much could forward.** Of the steps executed, the share whose operand is
+the previous step's result: 7-Zip 35%, Python 20%, gzip 25%, the digests 18%,
+sqlite3 16%, perl 17%, node 23%, openssl 3.5%. 7-Zip's
+hottest block, the 130-instruction add/eor chain (17% of its run), is stitched
+whole, and 126 of its bodies forward.
+
+**Correctness.**
+- stitch_run.c gained five value cases and two fault cases:
+  - the same two gadgets forwarding into the first operand, the second, and
+    neither (the table has all three, and the third must not forward);
+  - a 32-bit result read as 64 bits and the reverse, and a store between,
+    which leaves nothing to forward;
+  - a load's result into an immediate, an extended and a shifted operand, and
+    into a load's base;
+  - into stores: the value and the base, a register offset's value from x12
+    and from x17, a byte store, a pre-index pair's base;
+  - mul and madd, the multiplies long and high, and mvn, which no pair
+    forwards to;
+  - the carry-in from a load, flags made from forwarded operands, a load into
+    cbz;
+  - faults in a body that took its base, or its value, from the one before.
+  - Register 31 never reaches a body that forwards (the translator sends it to
+    the generic gadgets), so there is no xzr case.
+- **Controls:**
+  - against a build without stitch-test.tab: all 34 cases "not stitched";
+  - with every forwarded test body built to take the other operand: values
+    wrong in six cases, then a segfault, a store's value used as its base;
+  - with gen.c claiming a forward wherever the gadgets allow one: 18
+    failures, the shape case's values among them;
+  - with `stitch=0`: values only, and they pass.
+- **The arm64 suite with the bit on** (1063 entries): Alpine 3.24.2 and
+  Devuan, 397 PASS each, no failures (1.69 and 1.36 million stitched gadgets
+  made).
+- **Workload outputs identical with the bit off and on**, the same list as the
+  prototype's (cmp.sh): 73,153 stitched gadgets made on Alpine, 41,583 on
+  Devuan.
+
+**Cost.** 714 KiB of code for 1063 entries (the prototype: 700 KiB for its
+1024 profile entries).
+
+**Timing: a win, so the bit is on.** Mac CLI, MBP5, build-o2,
+alpine-arm64-test. `stitch=0` (the pairs, forwarding) and `stitch=1`
+alternated in one binary, 4 rounds; medians:
+
+| workload | stitch off | stitch on | |
+|---|---|---|---|
+| 7-Zip (`7z b 1 -mmt1 -md22`) | 21.06 s | 19.25 s | 8.6% faster |
+| busybox digests | 2.49 | 2.23 | 10.3% faster |
+| busybox gzip | 5.56 | 5.08 | 8.7% faster |
+| pybench | 4.16 | 3.94 | 5.3% faster |
+| gcc, 8 files at -O2 | 17.22 | 17.23 | flat |
+
+7-Zip went from 9% slower to 8.6% faster. gcc is flat, likely because it has
+the lowest coverage in §1 (37% self at K=1024 against a 61% ceiling): its time
+is spread over more blocks than a 1024-entry table holds.
+
+`echo stitch=0 > /proc/ish/arm64_jit_fuse` turns it off; `fwd=0` turns off
+forwarding in stitched gadgets as in pairs.
 
 ## The prototype, in order
 
@@ -255,8 +345,9 @@ on. stitch_run.c turns it on for itself where it can.
    slow path sets `_ip` for the instruction it serves first, which is the
    `ahead` mechanism read_prep/write_prep already have. This needs a frag.h
    change, one family at a time, each measured.
-5. **Forwarding across the run. Next, before anything else:** without it a
-   stitched dependent chain is slower than paired (see Timing above). A pair
+5. **Forwarding across the run. First form built** (see "Forwarding inside a
+   stitched gadget"): without it a stitched dependent chain was slower than
+   paired. A pair
    hands its first result to the second in a register (fuse2). Across a run,
    which operand reads which earlier result is the run's dataflow **shape**.
    That is independent of the guest register numbers, so a key of (sequence,
@@ -274,7 +365,15 @@ on. stitch_run.c turns it on for itself where it can.
      count the shapes per sequence and what the table covers.
    - gen-stitch.py passes the choice to the body as fuse2_one does (`fn`/`fm`
      = the previous body's R_); gen.c's trie keys on (gadget word, choice).
-6. **Timing.** The `stitch` bit off and on, alternated. Then:
+
+   All three are done. The next form reaches further back: 7-Zip's second
+   hottest block (3.7%) has 9 steps of which two can forward, because each
+   operand comes from two or more bodies back. That needs a body to read a
+   result older than the last one, which means more than two host registers
+   kept live across the run, and the shape becomes which earlier body each
+   operand reads.
+6. **Timing.** The `stitch` bit off and on, alternated: done on the Mac CLI
+   for the prototype and for step 5. Then:
    - tests/bench-ab on the M4 and the A10X, one build per lever (1–3, then 4,
      then 5);
    - pybench, 7-Zip, the digests and a gcc compile.
@@ -288,6 +387,7 @@ On a Mac with the CLI built (`ninja -C build-o2 ish`) and the three roots:
 
 ```sh
 bash tools/jitprof-stitch-workloads.sh            # ~5 min; profiles in ~/stitch/prof (~0.8 GB)
+#   (A=, D=, P= name the roots when they are not in build/)
 python3 tools/jitprof-stitch.py --frag --k 256,1024,4096 ~/stitch/prof/[ad]-*.prof
 python3 tools/jitprof-stitch.py --frag --k 256,1024,4096 ~/stitch/prof/[ap]-*.prof
 python3 tools/jitprof-key-survival.py ~/stitch/prof/a-py.prof ~/stitch/prof/p-py.prof

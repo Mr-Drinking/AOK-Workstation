@@ -60,6 +60,8 @@ struct gen_state {
     // steps are recorded so far.
     bool arm64_block_pass;
     unsigned arm64_nsteps;
+    // ISH_JIT_PROFILE, arm64: the step before, for jitprof_note_chain.
+    unsigned long arm64_chain_prev, arm64_chain_dest;
     bool amd64_fallback_to_interp;
     // This instruction's effective address is 32 bits (an effective 0x67,
     // taken off the prefixes): gen_amd64_decode_mem_meta marks the meta word.

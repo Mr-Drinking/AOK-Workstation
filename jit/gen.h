@@ -54,6 +54,12 @@ struct gen_state {
     // none), for the profile's note of what could have been paired.
     unsigned long pair_seen, pair_seen_dest;
     unsigned pair_seen_words;
+    // arm64 with the stitch bit (JIT_FUSE_A64_STITCH): each step's place in
+    // the stream is recorded (gen.c's arm64_steps), and the block is fused
+    // when it ends (arm64_block_fuse) instead of a step at a time. How many
+    // steps are recorded so far.
+    bool arm64_block_pass;
+    unsigned arm64_nsteps;
     bool amd64_fallback_to_interp;
     // This instruction's effective address is 32 bits (an effective 0x67,
     // taken off the prefixes): gen_amd64_decode_mem_meta marks the meta word.

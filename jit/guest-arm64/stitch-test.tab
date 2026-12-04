@@ -1,0 +1,31 @@
+# The runs tests/manual/arm64/stitch_run.c stitches, so that it tests stitched
+# gadgets whatever the profiles chose: 28, from a profile of the test.
+# Written by tools/jitprof-stitch.py --test-runs; tools/gen-stitch.py builds from it.
+ospec_addi64 stp64_pre ospec_addi64
+ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 load64_fast ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64 ospec_addi64
+mov_const ospec_addi64 load64_rxl ospec_addr64
+ospec_addi64 ldp64_fast ospec_addr64
+ospec_addi64 store64_fast store64_fast ospec_addi64
+ospec_addi64 ospec_addi64 load64_fast
+ospec_addi64 ospec_eorr64 load64_fast ospec_addi64 ospec_addr64
+load64_fast ospec_addi64 ospec_eorr64 ospec_addi64
+ospec_addi64 ospec_addi64 br_cached
+ospec_addi64 ospec_eorr64 ret_cached
+ospec_addi64 ospec_addi64 bl
+ospec_addi64 ospec_addi64 b
+ospec_addsi64 ospec_addi64 bcond_eq
+ospec_addi32 ospec_eorr32 fused_cmpr32_lt
+ospec_addi64 ospec_subi64 fused_cmpi64_hi
+ospec_addi64 ospec_eorr64 tb_nz
+ospec_andi32 ospec_addi32 cbnz_w
+ospec_addi64 ospec_andi64 cbz_x
+ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32 ospec_addr32 ospec_eor_ror32
+ldp64_fast ospec_addr64 stp64_fast ldp64_post stp64_pre ldp64_fast
+mov_const load64_rxl load32_rxl load8_rxu load16_rxs store64_rxl store8_rxl loads32_64_rxu ospec_addr64
+load64_fast load32_fast load8_fast load16_fast loads8_64_fast loads16_32_fast loads32_64_fast store64_fast store32_fast store16_fast store8_fast load64_fast
+mov_const mov_const vspec_umov64 ospec_addr64 vspec_umov32 ospec_addr64
+ospec_mul64 ospec_madd64 ospec_umulh ospec_smulh ospec_msub64 ospec_umull ospec_smull ospec_mul32 ospec_madd32
+ospec_addsr64 ospec_adc64_nf ospec_adcs64_nf ospec_sbc64_nf ospec_sbcs32_nf ospec_adcz32_nf ospec_subsi64 ospec_addsi32 ospec_andsr64 ospec_andsi32
+ospec_sbfm64 ospec_ubfm64 ospec_sbfm64 ospec_add_sxtw64 ospec_sub_uxtw64 ospec_add_uxtb64 ospec_sub_sxth64
+ospec_addi32 ospec_eorr32 ospec_andi32 ospec_add_uxtb32 ospec_sub_sxth32 ospec_ubfm32 ospec_sbfm32 ospec_ornr32 ospec_eon_ror32
+ospec_addi64 ospec_subr64 ospec_eor_lsl64 ospec_orri64 ospec_andr64 ospec_bicr64 ospec_mvn64 ospec_ror64 ospec_addr_lsr64 ospec_subr_asr64

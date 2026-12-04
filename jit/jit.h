@@ -266,11 +266,18 @@ void jit_note_shared_write(struct jit *jit, const struct pt_entry *entry);
 // In such a pair, an operand of the second gadget that is the first one's
 // result comes over in a host register, not through its cpu_state slot.
 #define JIT_FUSE_A64_FWD (1u << 9)
+// A run of gadgets the table lists becomes one stitched gadget that runs their
+// bodies and dispatches once (jit/guest-arm64/stitch.inc, from stitch.tab;
+// docs/gadget_stitching_plan.md). With it on, a block's steps are fused when
+// the block ends (gen.c's arm64_block_fuse): stitched runs first, then the
+// pairs, as `pair` and `fwd` say, on what is left. Starts off (arm64_fuse_seed).
+#define JIT_FUSE_A64_STITCH (1u << 10)
 #define JIT_FUSE_A64_ALL (JIT_FUSE_A64_BCOND | JIT_FUSE_A64_LDST | \
                           JIT_FUSE_A64_LDCMP | JIT_FUSE_A64_RETCACHE | \
                           JIT_FUSE_A64_VSPEC | JIT_FUSE_A64_OSPEC | \
                           JIT_FUSE_A64_LSPEC | JIT_FUSE_A64_BTFN | \
-                          JIT_FUSE_A64_PAIR | JIT_FUSE_A64_FWD)
+                          JIT_FUSE_A64_PAIR | JIT_FUSE_A64_FWD | \
+                          JIT_FUSE_A64_STITCH)
 
 // riscv64 had NO switch at all for either of its fusions, so neither could be
 // A/B'd without rebuilding. ISH_RISCV64_NO_FUSE now clears both.
@@ -344,6 +351,10 @@ void jit_note_shared_write(struct jit *jit, const struct pt_entry *entry);
 // before LEA got its own bit).
 unsigned i386_jit_fuse_mask(void);
 unsigned arm64_jit_fuse_mask(void);
+// /proc/ish/arm64_stitch: the stitch table's entries, then the blocks with a
+// stitched gadget, the stitched gadgets made and the steps they took in, since
+// start (gen.c's arm64_block_fuse). Zeros on a host without the arm64 guest.
+void arm64_stitch_stats(unsigned long long out[4]);
 unsigned riscv64_jit_fuse_mask(void);
 unsigned amd64_jit_fuse_mask(void);
 

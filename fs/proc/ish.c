@@ -1482,6 +1482,16 @@ static int proc_ish_update_foreign_exec(struct proc_entry *UNUSED(e), struct pro
     return 0;
 }
 
+// /proc/ish/arm64_stitch: the stitch table's size, and what the translator has
+// made of it since start (gen.c's arm64_block_fuse; the `stitch` bit of
+// arm64_jit_fuse turns it off). Read-only.
+static int proc_ish_show_arm64_stitch(struct proc_entry *UNUSED(e), struct proc_data *buf) {
+    unsigned long long st[4];
+    arm64_stitch_stats(st);
+    proc_printf(buf, "entries %llu\nblocks %llu\nstitched %llu\nsteps %llu\n", st[0], st[1], st[2], st[3]);
+    return 0;
+}
+
 // /proc/ish/arm64_mops: 1 when arm64 programs are told about FEAT_MOPS
 // (jit/arm64_mops.c), and so glibc's memcpy/memmove/memset use it; write 0
 // or 1. Takes effect at the next exec.
@@ -2420,6 +2430,7 @@ struct proc_children proc_ish_children = PROC_CHILDREN({
     {"amd64_jit_fuse", S_IFREG | 0644, .show = proc_ish_show_amd64_jit_fuse, .update = proc_ish_update_amd64_jit_fuse},
     {"arm64_jit_fuse", S_IFREG | 0644, .show = proc_ish_show_arm64_jit_fuse, .update = proc_ish_update_arm64_jit_fuse},
     {"arm64_mops", S_IFREG | 0644, .show = proc_ish_show_arm64_mops, .update = proc_ish_update_arm64_mops},
+    {"arm64_stitch", S_IFREG | 0444, .show = proc_ish_show_arm64_stitch},
     {"foreign_exec", S_IFREG | 0644, .show = proc_ish_show_foreign_exec, .update = proc_ish_update_foreign_exec},
     {"hle", S_IFREG | 0644, .show = proc_ish_show_hle, .update = proc_ish_update_hle},
     {"jit_inherit", S_IFREG | 0644, .show = proc_ish_show_jit_inherit, .update = proc_ish_update_jit_inherit},

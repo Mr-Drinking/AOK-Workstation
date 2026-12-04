@@ -34,6 +34,14 @@ Every share is of the dispatches with no fusion. Options:
                     gadgets' symbol spacing (a body = its gadget less a
                     20-byte dispatch)
   --top N           list the N most valuable sequences of the full table
+  --emit K FILE     instead of the report: write the K-entry table trained on
+                    every profile given, one sequence a line, most valuable
+                    first -- jit/guest-arm64/stitch.tab, for tools/gen-stitch.py
+  --test-runs LO HI FILE
+                    instead of the report: write the runs of the blocks that
+                    start at LO..HI (stitch_run --ranges prints them) that follow
+                    a `csel ..., eq`, tests/manual/arm64/stitch_run.c's separator --
+                    jit/guest-arm64/stitch-test.tab
 """
 import sys, re, collections, os
 
@@ -43,6 +51,8 @@ ks = [256, 1024, 4096]
 frag = False
 nm_file = None
 top = 0
+emit = None
+test_runs = None
 paths = []
 while args:
     a = args.pop(0)
@@ -51,6 +61,8 @@ while args:
     elif a == '--frag': frag = True
     elif a == '--sizes': nm_file = args.pop(0)
     elif a == '--top': top = int(args.pop(0))
+    elif a == '--emit': emit = (int(args.pop(0)), args.pop(0))
+    elif a == '--test-runs': test_runs = (int(args.pop(0), 16), int(args.pop(0), 16), args.pop(0))
     elif a.startswith('--'): sys.exit('unknown option ' + a)
     else: paths.append(a)
 if not paths:
@@ -111,6 +123,31 @@ def runs_of(steps):
         out.append((i, j))
         i = j
     return out
+
+if test_runs is not None:
+    lo, hi, out = test_runs
+    found = []
+    for path in paths:
+        for line in open(path):
+            p = line.split()
+            if len(p) < 4 or p[0] != 'arm64g' or not lo <= int(p[2], 16) < hi:
+                continue
+            steps = [(strip(t.rsplit('/', 2)[0]), False) for t in p[3:]]
+            for i, j in runs_of(steps):
+                key = tuple(g for g, _ in steps[i:j])
+                # csel's step is its condition's gadget, then csel's
+                if j - i >= 2 and i > 0 and steps[i - 1][0] in ('cond_eq', 'csel') and key not in found:
+                    found.append(key)
+    if not found:
+        sys.exit('no runs after a csel in blocks at %#x..%#x' % (lo, hi))
+    with open(out, 'w') as f:
+        f.write('# The runs tests/manual/arm64/stitch_run.c stitches, so that it tests stitched\n')
+        f.write('# gadgets whatever the profiles chose: %d, from a profile of the test.\n' % len(found))
+        f.write('# Written by tools/jitprof-stitch.py --test-runs; tools/gen-stitch.py builds from it.\n')
+        for key in found:
+            f.write(' '.join(key) + '\n')
+    print('%d runs, %d gadgets' % (len(found), sum(len(k) for k in found)))
+    sys.exit(0)
 
 def pair_dispatches(steps, a, b):
     """Dispatches the pair pass left in steps[a:b]."""
@@ -203,6 +240,16 @@ def score(tag, tab):
     return d
 
 tags = [t for t, _ in profiles]
+if emit is not None:
+    k, out = emit
+    with open(out, 'w') as f:
+        f.write('# Stitched gadgets for the arm64 guest: the %d runs of gadgets that save the\n' % k)
+        f.write('# most dispatches beyond the fused pairs, by mean share across %d profiles\n' % len(tags))
+        f.write('# (%s). One a line, most valuable first.\n' % ' '.join(tags))
+        f.write('# Written by tools/jitprof-stitch.py --emit; tools/gen-stitch.py builds from it.\n')
+        for key in table(tags, k):
+            f.write(' '.join(key) + '\n')
+    sys.exit(0)
 groups = {t: t.split('-', 1)[0] for t in tags}
 pct = lambda tag, d: 100.0 * (1 - d / stats[tag]['none'])
 

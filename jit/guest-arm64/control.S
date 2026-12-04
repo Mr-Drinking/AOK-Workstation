@@ -1040,3 +1040,11 @@ fused_table arm64_fused_andsr32_table, fused_andsr32
 #define FUSE2(a, b) fuse2 a##__##b, R_##a, K_##b, F_##a, F_##b
 #include "pairs.h"
 #undef FUSE2
+
+// ---- Stitched gadgets ------------------------------------------------------
+// The pairs taken from two bodies to N: a run of gadgets the table lists, its
+// bodies one after another, one dispatch (frag.h; tools/gen-stitch.py writes
+// stitch.inc from stitch.tab, and gen.c's arm64_block_fuse matches blocks
+// against stitch.h). Here for the same reason as the pairs: a run can end in a
+// branch.
+#include "stitch.inc"

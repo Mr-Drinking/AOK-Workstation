@@ -396,6 +396,8 @@ static void amd64_jit_debug(const char *fmt, ...) {
 }
 
 static void arm64_pair_fuse(struct gen_state *state, unsigned from);
+static void arm64_note_step(struct gen_state *state, unsigned from);
+static void arm64_block_fuse(struct gen_state *state);
 static void riscv64_pair_fuse(struct gen_state *state, unsigned from);
 static bool gen_amd64_peek(struct gen_state *state, struct tlb *tlb, struct amd64_jit_insn *insn);
 static void amd64_flags_note(struct gen_state *state, const struct amd64_jit_insn *insn,
@@ -405,7 +407,10 @@ int gen_step(struct gen_state *state, struct tlb *tlb) {
         if (state->jitprof == NULL) {
             unsigned from = state->size;
             int ret = gen_step_arm64(state, tlb);
-            arm64_pair_fuse(state, from);
+            if (state->arm64_block_pass)
+                arm64_note_step(state, from);
+            else
+                arm64_pair_fuse(state, from);
             return ret;
         }
         // ISH_JIT_PROFILE: gen_step_arm64 notes the word it decodes, but a
@@ -1380,8 +1385,15 @@ bool gen_start_arm64(guest_addr_t addr, struct gen_state *state) {
     state->arm64_orig_ip = addr;
     state->pair_prev = UINT_MAX;
     state->pair_seen_words = 0;
+    state->arm64_nsteps = 0;
+    state->arm64_block_pass = false;
 #ifdef ISH_JIT_ARM64_GUEST
     state->jitprof = jitprof_block_new(addr, JITPROF_ARM64);
+    // Under ISH_JIT_PROFILE the pairs run a step at a time as always: the
+    // profile records what they did (jitprof_note_fused), and is what the
+    // stitch table is chosen from.
+    state->arm64_block_pass = state->jitprof == NULL &&
+        (arm64_jit_fuse_mask() & JIT_FUSE_A64_STITCH) != 0;
     if (unlikely(state->jitprof != NULL)) {
         extern void gadget_arm64_block_count(void);
         gen(state, (unsigned long) gadget_arm64_block_count);
@@ -19987,6 +19999,8 @@ void gen_end(struct gen_state *state) {
         gen_amd64_flush_reg_cache(state);
         gen_amd64_flush_rip(state);
     }
+    if (state->arm64 && state->arm64_block_pass)
+        arm64_block_fuse(state);
     struct jit_block *block = state->block;
     for (int i = 0; i <= 1; i++) {
         if (state->jump_ip[i] != 0) {
@@ -20535,9 +20549,258 @@ static void arm64_pair_fuse(struct gen_state *state, unsigned from) {
     pthread_once(&arm64_pair_once, arm64_pair_init);
     jit_pair_fuse(state, from, &arm64_pair_set, (mask & JIT_FUSE_A64_FWD) != 0);
 }
+
+// ---- arm64 guest: stitched runs, and the block-end pass ----------------------
+// A stitched gadget runs the bodies of a run of gadgets one after another and
+// dispatches once (jit/guest-arm64/stitch.inc; docs/gadget_stitching_plan.md).
+// Which runs is a table chosen from profiles (stitch.tab -> stitch.h). A run
+// can only be matched whole, which the step-at-a-time pair pass cannot do, so
+// with JIT_FUSE_A64_STITCH each step's place is recorded as it is made
+// (arm64_note_step) and the block is fused when it ends (arm64_block_fuse,
+// from gen_end): first the longest runs the table has, left to right, each
+// becoming its stitched gadget; then the pairs, made from what is left exactly
+// as jit_pair_fuse makes them. Then the stream is closed up: a stitched
+// gadget's or a pair's first word is replaced, the others' words are taken out
+// from between the parameters, and the chain links (jump_ip) move with them.
+//
+// A step is what one gen_step_arm64 put in the stream: its gadget's word, then
+// its parameters. A step that put nothing (a NOP, BTI, PACIASP) keeps two
+// pairs apart, as in jit_pair_fuse, and does not keep a run apart: the
+// profiles the table comes from never see it. arm64 steps only append, never
+// rewrite what an earlier step put (only the x86 front ends shrink the stream),
+// so the recorded places hold until the block ends.
+#include "jit/guest-arm64/stitch.h"
+
+#define ARM64_MAX_STEPS 1100 // a block is at most a page: 1024 instructions
+struct arm64_step {
+    uint32_t pos;          // its gadget's word
+    uint16_t words;        // its gadget and its parameters; 0: it put nothing
+    uint8_t role;          // in the pass: ARM64_STEP_*
+    unsigned long gadget;  // ARM64_STEP_HEAD: what its word becomes
+};
+enum { ARM64_STEP_AS_IS, ARM64_STEP_HEAD, ARM64_STEP_FOLLOWS };
+// One block is translated start to finish on one thread.
+static __thread struct arm64_step arm64_steps[ARM64_MAX_STEPS];
+
+static void arm64_note_step(struct gen_state *state, unsigned from) {
+    unsigned n = state->arm64_nsteps;
+    // Past the cap (it cannot be reached) the rest of the block is left as made.
+    if (n >= ARM64_MAX_STEPS)
+        return;
+    arm64_steps[n].pos = from;
+    arm64_steps[n].words = (uint16_t) (state->size - from);
+    state->arm64_nsteps = n + 1;
+}
+
+// The table as a trie over gadget words: node 0 is the root, and a node's child
+// for a gadget is found by hashing the two. arm64_st_entry[node]: the entry a
+// run ending there is, plus one (0: none). arm64_st_words[node]: the words the
+// step that reached it must take (stitch.h's arm64_stitch_words; 0: any).
+struct arm64_st_slot { unsigned long gadget; uint32_t parent, child; };
+static struct arm64_st_slot *arm64_st_hash;
+static unsigned arm64_st_mask;
+static uint32_t *arm64_st_entry;
+static uint8_t *arm64_st_words;
+static pthread_once_t arm64_stitch_once = PTHREAD_ONCE_INIT;
+// /proc/ish/arm64_stitch: blocks with a stitched gadget, stitched gadgets made,
+// and the steps they took in. Translation time, relaxed.
+static atomic_ullong arm64_stitch_blocks, arm64_stitch_pieces, arm64_stitch_steps;
+
+static inline unsigned arm64_st_slot(unsigned long gadget, uint32_t parent) {
+    uint64_t h = (uint64_t) gadget * 0x9e3779b97f4a7c15ull ^ (uint64_t) parent * 0xc2b2ae3d27d4eb4full;
+    return (unsigned) (h >> 32) & arm64_st_mask;
+}
+static uint32_t arm64_st_child(uint32_t parent, unsigned long gadget) {
+    for (unsigned i = arm64_st_slot(gadget, parent);; i = (i + 1) & arm64_st_mask) {
+        const struct arm64_st_slot *sl = &arm64_st_hash[i];
+        if (sl->child == 0)
+            return 0;
+        if (sl->gadget == gadget && sl->parent == parent)
+            return sl->child;
+    }
+}
+static void arm64_stitch_init(void) {
+    unsigned size = 1;
+    while (size < 2 * ARM64_STITCH_ELEMS + 2)
+        size <<= 1;
+    struct arm64_st_slot *hash = calloc(size, sizeof(*hash));
+    uint32_t *entry = calloc(ARM64_STITCH_ELEMS + 1, sizeof(*entry));
+    uint8_t *words = calloc(ARM64_STITCH_ELEMS + 1, sizeof(*words));
+    if (hash == NULL || entry == NULL || words == NULL) {
+        // No table: nothing is stitched, and the pairs are made as always.
+        free(hash);
+        free(entry);
+        free(words);
+        return;
+    }
+    arm64_st_hash = hash;
+    arm64_st_mask = size - 1;
+    uint32_t nodes = 0;
+    unsigned at = 0;
+    for (unsigned e = 0; e < ARM64_STITCH_N; e++) {
+        uint32_t node = 0;
+        for (unsigned k = 0; k < arm64_stitch_len[e]; k++) {
+            unsigned long g = (unsigned long) arm64_stitch_elem[at + k];
+            uint32_t c = arm64_st_child(node, g);
+            if (c == 0) {
+                c = ++nodes;
+                unsigned i = arm64_st_slot(g, node);
+                while (hash[i].child != 0)
+                    i = (i + 1) & arm64_st_mask;
+                hash[i] = (struct arm64_st_slot) {g, node, c};
+                words[c] = arm64_stitch_words[at + k];
+            }
+            node = c;
+        }
+        if (entry[node] == 0)
+            entry[node] = e + 1;
+        at += arm64_stitch_len[e];
+    }
+    arm64_st_words = words;
+    arm64_st_entry = entry;
+}
+
+static void arm64_block_fuse(struct gen_state *state) {
+    unsigned n = state->arm64_nsteps;
+    state->arm64_nsteps = 0;
+    if (n == 0 || state->single_step)
+        return;
+    unsigned mask = arm64_jit_fuse_mask();
+    struct arm64_step *s = arm64_steps;
+    unsigned long *code = state->block->code;
+    bool changed = false;
+    unsigned pieces = 0, covered = 0;
+    for (unsigned k = 0; k < n; k++)
+        s[k].role = ARM64_STEP_AS_IS;
+
+    if (mask & JIT_FUSE_A64_STITCH) {
+        pthread_once(&arm64_stitch_once, arm64_stitch_init);
+        for (unsigned i = 0; arm64_st_entry != NULL && i < n;) {
+            if (s[i].words == 0) {
+                i++;
+                continue;
+            }
+            // The longest run from step i that the table has.
+            uint32_t node = 0, best = 0;
+            unsigned end = 0, elems = 0;
+            for (unsigned j = i; j < n; j++) {
+                if (s[j].words == 0)
+                    continue;
+                uint32_t c = arm64_st_child(node, code[s[j].pos]);
+                if (c == 0)
+                    break;
+                // A body falls through to the next with _ip at the next one's
+                // parameters: its step must be its gadget and NP_ parameters,
+                // nothing more.
+                uint8_t w = arm64_st_words[c];
+                if (w != 0 && w != s[j].words)
+                    break;
+                node = c;
+                elems++;
+                if (arm64_st_entry[c] != 0 && elems >= 2) {
+                    best = arm64_st_entry[c];
+                    end = j + 1;
+                }
+                if (w == 0)
+                    break; // it ends the block
+            }
+            if (best == 0) {
+                i++;
+                continue;
+            }
+            s[i].role = ARM64_STEP_HEAD;
+            s[i].gadget = (unsigned long) arm64_stitch_fn[best - 1];
+            covered++;
+            for (unsigned j = i + 1; j < end; j++)
+                if (s[j].words != 0) {
+                    s[j].role = ARM64_STEP_FOLLOWS;
+                    covered++;
+                }
+            pieces++;
+            changed = true;
+            i = end;
+        }
+    }
+
+    if (mask & JIT_FUSE_A64_PAIR) {
+        pthread_once(&arm64_pair_once, arm64_pair_init);
+        bool forward = (mask & JIT_FUSE_A64_FWD) != 0;
+        unsigned prev = UINT_MAX;
+        for (unsigned k = 0; k < n; k++) {
+            if (s[k].words == 0 || s[k].role != ARM64_STEP_AS_IS) {
+                prev = UINT_MAX;
+                continue;
+            }
+            if (prev != UINT_MAX) {
+                const struct jit_pair *p = jit_pair_find(&arm64_pair_set, code[s[prev].pos], code[s[k].pos], s[prev].words);
+                if (p != NULL) {
+                    void (*fused)(void) = p->fused;
+                    int fw = forward ? jit_pair_forwards(&arm64_pair_set, p, &code[s[k].pos + 1], code[s[prev].pos + 1]) : -1;
+                    if (fw >= 0)
+                        fused = p->fused_fw[fw];
+                    s[prev].role = ARM64_STEP_HEAD;
+                    s[prev].gadget = (unsigned long) fused;
+                    s[k].role = ARM64_STEP_FOLLOWS;
+                    changed = true;
+                    prev = UINT_MAX; // a pair is not the head of another
+                    continue;
+                }
+            }
+            prev = k;
+        }
+    }
+    if (!changed)
+        return;
+
+    // Close the stream up. Words only ever move down, so in place.
+    unsigned jump_old[2] = {state->jump_ip[0], state->jump_ip[1]};
+    unsigned r = 0, w = 0;
+    for (unsigned k = 0; k < n; k++) {
+        if (s[k].words == 0)
+            continue;
+        while (r < s[k].pos)
+            code[w++] = code[r++];
+        unsigned end = s[k].pos + s[k].words;
+        if (s[k].role == ARM64_STEP_FOLLOWS) {
+            for (unsigned j = 0; j < 2; j++)
+                if (jump_old[j] > r)
+                    state->jump_ip[j]--;
+            r++;
+        } else if (s[k].role == ARM64_STEP_HEAD) {
+            code[w++] = s[k].gadget;
+            r++;
+        }
+        while (r < end)
+            code[w++] = code[r++];
+    }
+    while (r < state->size)
+        code[w++] = code[r++];
+    state->size = w;
+    if (pieces != 0) {
+        atomic_fetch_add_explicit(&arm64_stitch_blocks, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&arm64_stitch_pieces, pieces, memory_order_relaxed);
+        atomic_fetch_add_explicit(&arm64_stitch_steps, covered, memory_order_relaxed);
+    }
+}
+
+void arm64_stitch_stats(unsigned long long out[4]) {
+    out[0] = ARM64_STITCH_N;
+    out[1] = atomic_load_explicit(&arm64_stitch_blocks, memory_order_relaxed);
+    out[2] = atomic_load_explicit(&arm64_stitch_pieces, memory_order_relaxed);
+    out[3] = atomic_load_explicit(&arm64_stitch_steps, memory_order_relaxed);
+}
 #else
 static void arm64_pair_fuse(struct gen_state *state, unsigned from) {
     (void) state; (void) from;
+}
+static void arm64_note_step(struct gen_state *state, unsigned from) {
+    (void) state; (void) from;
+}
+static void arm64_block_fuse(struct gen_state *state) {
+    state->arm64_nsteps = 0;
+}
+void arm64_stitch_stats(unsigned long long out[4]) {
+    out[0] = out[1] = out[2] = out[3] = 0;
 }
 #endif
 
@@ -20604,7 +20867,11 @@ static void riscv64_pair_fuse(struct gen_state *state, unsigned from) {
 static unsigned arm64_fuse_seed(void) {
     // ISH_ARM64_NO_FUSE was the single bisection hatch for all three passes and
     // keeps that meaning; the per-pass bits are new granularity, not a change.
-    return getenv("ISH_ARM64_NO_FUSE") != NULL ? 0 : JIT_FUSE_A64_ALL;
+    // stitch starts off: correct, but until a stitched gadget forwards results
+    // from body to body as a pair does, a dependent chain runs slower stitched
+    // than paired (7-Zip 9% slower on the Mac CLI; docs/gadget_stitching_plan.md);
+    // `echo stitch=1 > /proc/ish/arm64_jit_fuse` turns it on.
+    return getenv("ISH_ARM64_NO_FUSE") != NULL ? 0 : JIT_FUSE_A64_ALL & ~JIT_FUSE_A64_STITCH;
 }
 static unsigned riscv64_fuse_seed(void) {
     // rcache starts off: correct, and twice as fast on dependent chains, but
@@ -20633,6 +20900,7 @@ static const struct jit_fuse_entry arm64_fuse_names[] = {
     {"vspec", JIT_FUSE_A64_VSPEC}, {"ospec", JIT_FUSE_A64_OSPEC},
     {"lspec", JIT_FUSE_A64_LSPEC}, {"btfn", JIT_FUSE_A64_BTFN},
     {"pair", JIT_FUSE_A64_PAIR}, {"fwd", JIT_FUSE_A64_FWD},
+    {"stitch", JIT_FUSE_A64_STITCH},
 };
 static const struct jit_fuse_entry riscv64_fuse_names[] = {
     {"fold", JIT_FUSE_RV_FOLD}, {"jal", JIT_FUSE_RV_JAL},

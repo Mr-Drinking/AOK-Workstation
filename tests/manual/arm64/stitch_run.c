@@ -1,0 +1,470 @@
+// Stitched gadgets on the arm64 JIT (jit/guest-arm64/stitch.inc, stitch.h;
+// the "stitch" bit of /proc/ish/arm64_jit_fuse; docs/gadget_stitching_plan.md):
+// a run of guest instructions that the table has runs as one gadget, the
+// bodies one after another and one dispatch. What that must not change:
+//
+//   - the values: each run here is checked against the same instructions with
+//     a separator after every one, which nothing stitches or pairs, so it runs
+//     them one gadget each -- registers, memory, NZCV, the base register;
+//   - a fault in the first, a middle or the last body: the bodies before it
+//     have committed their results, the ones after have not run, the fault is
+//     reported at the faulting instruction's address, and after the handler
+//     repairs the page the run finishes;
+//   - a branch, a call or a return as the last body goes the right way.
+//
+// The separator is `csel x9, x9, x9, eq`: a gadget with no body in frag.h, so
+// a run stops at it. (A nop puts nothing in the stream and keeps nothing
+// apart.) Every run here is between two of them, and so is every instruction
+// around it, and the cases use only caller-saved registers, so the compiler
+// puts no prologue or epilogue around them: a case's function holds no runs
+// but its own.
+//
+// The table is chosen from profiles and could leave these runs out, so the
+// runs are also listed in jit/guest-arm64/stitch-test.tab, which goes into the
+// table whatever the profiles chose. Their gadget names come from a profile
+// of this test: `stitch_run --ranges` prints where the cases are, and
+// tools/jitprof-stitch.py --test-runs takes the runs from there.
+//
+// Reached: /proc/ish/arm64_stitch counts the stitched gadgets made, and the
+// steps they took in. Each case's first call translates it, and must make its
+// stitched gadget, whole. The stitch bit starts off, so the test turns it on
+// for itself where it can (as root) and back off at the end; `--as-is` leaves
+// it as it is. Where /proc/ish/arm64_stitch is missing or the bit stays off,
+// the values are still checked and this is not.
+//
+// Nothing here is specific to the emulator: on real hardware it passes
+// trivially. Run it with `echo stitch=0 > /proc/ish/arm64_jit_fuse` and
+// `--as-is` as well.
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <ucontext.h>
+#include <unistd.h>
+
+#include "../test_common.h"
+
+#if defined(__aarch64__)
+
+#define PG 4096
+#define SEP "csel x9, x9, x9, eq\n"
+#define CASEFN __attribute__((noinline, section("stitch_cases")))
+extern char __start_stitch_cases[], __stop_stitch_cases[];
+
+// ---- reached ---------------------------------------------------------------
+
+static int stitch_checked; // the file is there, its table is not empty, the bit is on
+static int stitch_restore; // the test turned the bit on, and turns it off at the end
+
+static int read_small(const char *path, char *buf, size_t size) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return -1;
+    ssize_t n = read(fd, buf, size - 1);
+    close(fd);
+    if (n < 0)
+        return -1;
+    buf[n] = 0;
+    return 0;
+}
+
+// The value after `key ` in a "key value" line of buf, or ~0.
+static unsigned long long field(const char *buf, const char *key) {
+    size_t k = strlen(key);
+    for (const char *p = buf; *p != 0;) {
+        if (strncmp(p, key, k) == 0 && p[k] == ' ') {
+            unsigned long long v = 0;
+            for (p += k + 1; *p >= '0' && *p <= '9'; p++)
+                v = v * 10 + (unsigned) (*p - '0');
+            return v;
+        }
+        while (*p != 0 && *p != '\n')
+            p++;
+        if (*p == '\n')
+            p++;
+    }
+    return ~0ull;
+}
+
+// The stitched gadgets made so far, and the steps they took in. Called the
+// same way each time, so after the first calls translate its path, a call
+// translates nothing.
+struct made { unsigned long long pieces, steps; };
+__attribute__((noinline)) static struct made stitched(void) {
+    char buf[256];
+    if (read_small("/proc/ish/arm64_stitch", buf, sizeof(buf)) != 0)
+        return (struct made) {~0ull, ~0ull};
+    return (struct made) {field(buf, "stitched"), field(buf, "steps")};
+}
+
+// The stitched gadgets fn(arg) made: in a case's first call, those of its
+// own translation. Everything else on the way is translated by the calls in
+// stitch_setup, so nothing else is counted.
+static void noop(void *p) {
+    (void) p;
+}
+__attribute__((noinline)) static struct made made_by(void (*fn)(void *), void *arg) {
+    struct made before = stitched();
+    fn(arg);
+    struct made after = stitched();
+    return (struct made) {after.pieces - before.pieces, after.steps - before.steps};
+}
+
+static int write_small(const char *path, const char *text) {
+    int fd = open(path, O_WRONLY);
+    if (fd < 0)
+        return -1;
+    ssize_t n = write(fd, text, strlen(text));
+    close(fd);
+    return n == (ssize_t) strlen(text) ? 0 : -1;
+}
+
+static void stitch_setup(int as_is) {
+    char buf[1024];
+    if (read_small("/proc/ish/arm64_stitch", buf, sizeof(buf)) != 0) {
+        printf("stitch_run: no /proc/ish/arm64_stitch; values only\n");
+        return;
+    }
+    unsigned long long entries = field(buf, "entries");
+    if (entries == 0 || entries == ~0ull) {
+        printf("stitch_run: no stitch table; values only\n");
+        return;
+    }
+    if (read_small("/proc/ish/arm64_jit_fuse", buf, sizeof(buf)) != 0 || strstr(buf, "stitch on") == NULL) {
+        if (as_is || write_small("/proc/ish/arm64_jit_fuse", "stitch=1\n") != 0 ||
+                read_small("/proc/ish/arm64_jit_fuse", buf, sizeof(buf)) != 0 || strstr(buf, "stitch on") == NULL) {
+            printf("stitch_run: the stitch bit is off; values only\n");
+            return;
+        }
+        stitch_restore = 1;
+    }
+    for (int i = 0; i < 3; i++)
+        (void) made_by(noop, NULL);
+    stitch_checked = 1;
+}
+
+// ---- values ----------------------------------------------------------------
+
+struct st { uint64_t a, b, c, nzcv, p, mem[6]; };
+
+// x17, x13, x3 from a, b, c; x5 at mem; d0 = a; NZCV = C (so adc adds one).
+#define LOADS "ldr x17, [%0]\n" SEP "ldr x13, [%0, #8]\n" SEP "ldr x3, [%0, #16]\n" SEP \
+    "add x5, %0, #40\n" SEP "fmov d0, x17\n" SEP "mov x10, #0x20000000\n" SEP "msr nzcv, x10\n" SEP
+// ... and back, with NZCV, and where x5 ended up relative to the struct.
+#define STORES SEP "mrs x10, nzcv\n" SEP "str x17, [%0]\n" SEP "str x13, [%0, #8]\n" SEP \
+    "str x3, [%0, #16]\n" SEP "str x10, [%0, #24]\n" SEP "sub x5, x5, %0\n" SEP "str x5, [%0, #32]\n" SEP
+
+// A case is R_<name>(I, T): I(insn) for each instruction of the run, T(text)
+// for what follows it (a branch's two ways), the same in both versions.
+#define I_RUN(x) x "\n"
+#define I_SPLIT(x) x "\n" SEP
+#define T_ASM(x) x
+#define I_COUNT(x) +1
+#define T_COUNT(x)
+
+#define VCASE(name) \
+    CASEFN static void name##_run(void *s) { \
+        __asm__ volatile(LOADS R_##name(I_RUN, T_ASM) STORES \
+                         :: "r"(s) : "x3", "x5", "x9", "x10", "x13", "x16", "x17", "v0", "cc", "memory"); \
+    } \
+    CASEFN static void name##_split(void *s) { \
+        __asm__ volatile(LOADS R_##name(I_SPLIT, T_ASM) STORES \
+                         :: "r"(s) : "x3", "x5", "x9", "x10", "x13", "x16", "x17", "v0", "cc", "memory"); \
+    }
+
+// 64-bit ALU, immediates and shifted registers
+#define R_alu64(I, T) I("add x13, x17, #5") I("sub x3, x13, x17") I("eor x13, x13, x3, lsl #3") \
+    I("orr x3, x3, #0xff00") I("and x13, x13, x3") I("bic x3, x3, x13") I("mvn x13, x3") \
+    I("ror x3, x13, #13") I("add x13, x3, x13, lsr #2") I("sub x3, x13, x17, asr #1")
+// 32-bit ALU, extends, bitfields
+#define R_alu32(I, T) I("add w13, w17, #5") I("eor w3, w13, w17") I("and w13, w3, #0xff") \
+    I("add w3, w13, w17, uxtb") I("sub w13, w3, w17, sxth") I("lsr w3, w13, #3") I("asr w13, w17, #7") \
+    I("orn w3, w13, w3") I("eon w13, w3, w17, ror #5")
+#define R_ext(I, T) I("sxtw x13, w17") I("ubfx x3, x13, #8, #12") I("sbfx x13, x17, #4, #20") \
+    I("add x3, x3, w13, sxtw") I("sub x13, x17, w3, uxtw") I("add x3, x13, w17, uxtb") I("sub x13, x3, w17, sxth")
+// flags made and used inside the run: the carry chain, then NZCV at the end
+#define R_flags(I, T) I("adds x13, x17, x17") I("adc x3, x13, x17") I("adcs x13, x3, x3") \
+    I("sbc x3, x13, x17") I("sbcs w13, w3, w17") I("adc w3, w13, wzr") I("subs x13, x17, #1") \
+    I("adds w3, w13, #3") I("ands x13, x3, x17") I("ands w3, w13, #0xf")
+#define R_mul(I, T) I("mul x13, x17, x17") I("madd x3, x13, x17, x13") I("umulh x13, x3, x17") \
+    I("smulh x3, x13, x17") I("msub x13, x3, x17, x13") I("umull x3, w13, w17") I("smull x13, w3, w17") \
+    I("mul w3, w13, w17") I("madd w13, w3, w17, w13")
+#define R_const(I, T) I("mov x13, #0x1234") I("mov x3, #-7") I("umov x13, v0.d[0]") I("add x3, x3, x13") \
+    I("umov w13, v0.s[1]") I("add x3, x13, x3")
+// loads and stores of each size; a store then a load of what it wrote
+#define R_ldst(I, T) I("ldr x13, [x5]") I("ldr w3, [x5, #4]") I("ldrb w13, [x5, #9]") I("ldrh w3, [x5, #10]") \
+    I("ldrsb x13, [x5, #15]") I("ldrsh w3, [x5, #14]") I("ldrsw x13, [x5, #12]") I("str x13, [x5, #16]") \
+    I("str w3, [x5, #24]") I("strh w13, [x5, #28]") I("strb w3, [x5, #31]") I("ldr x3, [x5, #16]")
+// register offsets: shifted, sign- and zero-extended
+#define R_ldx(I, T) I("mov x10, #1") I("ldr x13, [x5, x10, lsl #3]") I("ldr w3, [x5, x10, lsl #2]") \
+    I("ldrb w13, [x5, w10, uxtw]") I("ldrh w3, [x5, w10, sxtw #1]") I("str x13, [x5, x10, lsl #3]") \
+    I("strb w3, [x5, x10]") I("ldrsw x13, [x5, w10, uxtw #2]") I("add x3, x3, x13")
+// pairs, with and without writeback
+#define R_pair(I, T) I("ldp x13, x3, [x5]") I("add x3, x3, x13") I("stp x3, x13, [x5, #16]") \
+    I("ldp x13, x3, [x5], #16") I("stp x13, x3, [x5, #-16]!") I("ldp x3, x13, [x5, #16]")
+// a long one: a hash's add and rotate-xor, 48 instructions
+#define LONG4(I) I("add w3, w3, w13") I("eor w13, w13, w3, ror #7") I("add w3, w3, w17") I("eor w17, w17, w3, ror #19")
+#define R_long(I, T) LONG4(I) LONG4(I) LONG4(I) LONG4(I) LONG4(I) LONG4(I) \
+    LONG4(I) LONG4(I) LONG4(I) LONG4(I) LONG4(I) LONG4(I)
+// the run ends in a branch: each kind of way out a run can end in
+#define TWO_WAYS(T) T("mov x3, #111\n" SEP "b 2f\n" "1: mov x3, #222\n" "2:\n")
+#define R_cbz(I, T) I("add x13, x17, #1") I("and x3, x13, #3") I("cbz x3, 1f") TWO_WAYS(T)
+#define R_cbnzw(I, T) I("and w13, w17, #1") I("add w3, w13, #2") I("cbnz w13, 1f") TWO_WAYS(T)
+#define R_tbnz(I, T) I("add x13, x17, #4") I("eor x3, x13, x17") I("tbnz x3, #3, 1f") TWO_WAYS(T)
+#define R_cmpi(I, T) I("add x13, x17, #9") I("sub x3, x13, #3") I("cmp x3, #6") I("b.hi 1f") TWO_WAYS(T)
+#define R_cmpr32(I, T) I("add w13, w17, #1") I("eor w3, w13, w17") I("cmp w13, w17") I("b.lt 1f") TWO_WAYS(T)
+#define R_bcond(I, T) I("adds x13, x17, #1") I("add x3, x13, #1") I("b.eq 1f") TWO_WAYS(T)
+#define R_b(I, T) I("add x13, x17, #3") I("add x3, x13, #1") I("b 1f") T("mov x3, #111\n" "1:\n")
+#define R_call(I, T) T("mov x16, x30\n" SEP) I("add x13, x17, #2") I("add x3, x13, #1") I("bl 3f") \
+    T(SEP "mov x30, x16\n" SEP "b 4f\n" "3:\n" SEP) I("add x3, x3, #40") I("eor x13, x13, x3") I("ret") T("4:\n")
+#define R_br(I, T) T("adr x10, 1f\n" SEP) I("add x13, x17, #1") I("add x3, x13, #1") I("br x10") \
+    T("mov x3, #111\n" "1:\n")
+
+VCASE(alu64) VCASE(alu32) VCASE(ext) VCASE(flags) VCASE(mul) VCASE(const) VCASE(ldst) VCASE(ldx)
+VCASE(pair) VCASE(long) VCASE(cbz) VCASE(cbnzw) VCASE(tbnz) VCASE(cmpi) VCASE(cmpr32) VCASE(bcond)
+VCASE(b) VCASE(call) VCASE(br)
+
+static const struct {
+    const char *name;
+    void (*run)(void *), (*split)(void *);
+    unsigned runs;  // the stitched runs its function holds
+    unsigned steps; // the steps in them: its instructions, less a compare a branch takes in
+} vcases[] = {
+#define V(n, r, folded) {#n, n##_run, n##_split, r, (0 R_##n(I_COUNT, T_COUNT)) - folded},
+    V(alu64, 1, 0) V(alu32, 1, 0) V(ext, 1, 0) V(flags, 1, 0) V(mul, 1, 0) V(const, 1, 0) V(ldst, 1, 0)
+    V(ldx, 1, 0) V(pair, 1, 0) V(long, 1, 0) V(cbz, 1, 0) V(cbnzw, 1, 0) V(tbnz, 1, 0) V(cmpi, 1, 1)
+    V(cmpr32, 1, 1) V(bcond, 1, 0) V(b, 1, 0) V(call, 2, 0) V(br, 1, 0)
+#undef V
+};
+
+// Inputs that take both ways out of the branch cases, and carries both ways.
+static const uint64_t inputs[][3] = {
+    {0, 0, 0},
+    {0x0123456789abcdef, 0xfedcba9876543210, 0x5555aaaa5555aaaa},
+    {0xffffffffffffffff, 1, 0x8000000000000000},
+    {0x7ffffffffffffffa, 0x80, 0x7f},
+    {0x00000000fffffff7, 0xffffffff00000001, 3},
+    {0x000000007fffffff, 2, 0x10},
+};
+
+static int values(void) {
+    int failures = 0;
+    for (unsigned i = 0; i < sizeof(vcases) / sizeof(vcases[0]); i++) {
+        for (unsigned in = 0; in < sizeof(inputs) / sizeof(inputs[0]); in++) {
+            struct st got, want;
+            memset(&got, 0, sizeof(got));
+            got.a = inputs[in][0];
+            got.b = inputs[in][1];
+            got.c = inputs[in][2];
+            for (int m = 0; m < 6; m++)
+                got.mem[m] = 0x1122334455667788ull * (uint64_t) (m + 1) ^ inputs[in][0];
+            want = got;
+            vcases[i].split(&want);
+            if (in == 0 && stitch_checked) {
+                struct made made = made_by(vcases[i].run, &got);
+                if (made.pieces < vcases[i].runs || made.steps < vcases[i].steps) {
+                    printf("stitch_run: %s: not stitched (%llu stitched gadgets made, of %llu steps; want %u, of %u)\n",
+                           vcases[i].name, made.pieces, made.steps, vcases[i].runs, vcases[i].steps);
+                    failures++;
+                }
+            } else {
+                vcases[i].run(&got);
+            }
+            if (memcmp(&got, &want, sizeof(got)) != 0) {
+                printf("stitch_run: %s, input %u: got  a=%#llx b=%#llx c=%#llx nzcv=%#llx p=%llu mem=%#llx,%#llx,%#llx,%#llx\n"
+                       "stitch_run: %*s           want a=%#llx b=%#llx c=%#llx nzcv=%#llx p=%llu mem=%#llx,%#llx,%#llx,%#llx\n",
+                       vcases[i].name, in,
+                       (unsigned long long) got.a, (unsigned long long) got.b, (unsigned long long) got.c,
+                       (unsigned long long) got.nzcv, (unsigned long long) got.p,
+                       (unsigned long long) got.mem[0], (unsigned long long) got.mem[1],
+                       (unsigned long long) got.mem[2], (unsigned long long) got.mem[3],
+                       (int) strlen(vcases[i].name), "",
+                       (unsigned long long) want.a, (unsigned long long) want.b, (unsigned long long) want.c,
+                       (unsigned long long) want.nzcv, (unsigned long long) want.p,
+                       (unsigned long long) want.mem[0], (unsigned long long) want.mem[1],
+                       (unsigned long long) want.mem[2], (unsigned long long) want.mem[3]);
+                failures++;
+            }
+        }
+    }
+    return failures;
+}
+
+// ---- faults ----------------------------------------------------------------
+
+// What the handler saw at the fault.
+static struct {
+    volatile int count;
+    volatile uint64_t pc, addr, x3, x5, x13;
+    void *volatile page;       // made accessible before returning
+    volatile uint64_t peek;    // *peek_at at the fault (0 if peek_at is NULL)
+    uint64_t *volatile peek_at;
+} seen;
+
+static void on_segv(int sig, siginfo_t *si, void *ctx) {
+    (void) sig;
+    ucontext_t *uc = ctx;
+    seen.count++;
+    seen.pc = uc->uc_mcontext.pc;
+    seen.addr = (uint64_t) si->si_addr;
+    seen.x3 = uc->uc_mcontext.regs[3];
+    seen.x5 = uc->uc_mcontext.regs[5];
+    seen.x13 = uc->uc_mcontext.regs[13];
+    seen.peek = seen.peek_at != NULL ? *seen.peek_at : 0;
+    if (seen.count > 4 || mprotect(seen.page, PG, PROT_READ | PROT_WRITE) != 0)
+        _exit(3);
+}
+
+// x17 = the good page, x5 = the page that faults; x3 and x13 start as
+// sentinels. `name`_f labels the instruction that faults. After the run, x3,
+// x13 and x5 go to out[]. (One pointer, loaded from inside the asm: what the
+// compiler would put before it could be a run of its own.)
+struct fargs { uint64_t *good, *bad, out[3]; };
+#define FCASE(name, before, fault, after) \
+    extern char name##_f[]; \
+    static const char name##_text[] = before fault "\n" after; \
+    CASEFN static void name(void *fa) { \
+        __asm__ volatile("ldr x17, [%0]\n" SEP "ldr x5, [%0, #8]\n" SEP "mov x3, #0x333\n" SEP "mov x13, #0x262\n" SEP \
+                         before ".globl " #name "_f\n" #name "_f: " fault "\n" after \
+                         SEP "str x3, [%0, #16]\n" SEP "str x13, [%0, #24]\n" SEP "str x5, [%0, #32]\n" SEP \
+                         :: "r"(fa) : "x3", "x5", "x9", "x10", "x17", "x13", "cc", "memory"); \
+    }
+
+#define ADD10 "add x13, x13, #1\n add x13, x13, #1\n add x13, x13, #1\n add x13, x13, #1\n add x13, x13, #1\n" \
+    "add x13, x13, #1\n add x13, x13, #1\n add x13, x13, #1\n add x13, x13, #1\n add x13, x13, #1\n"
+FCASE(f_first,  "", "ldr x13, [x5]", "add x3, x13, #1\n eor x3, x3, x17\n add x13, x3, #2\n")
+FCASE(f_middle, "add x13, x17, #8\n eor x3, x13, x17\n", "ldr x3, [x5, #8]", "add x13, x13, #1\n add x3, x3, x13\n")
+FCASE(f_last,   "add x13, x17, #8\n add x3, x13, #1\n", "ldr x13, [x5]", "")
+FCASE(f_store,  "add x13, x13, #1\n str x13, [x17, #16]\n", "str x3, [x5, #8]", "add x3, x3, #1\n")
+FCASE(f_ldp,    "add x13, x17, #0\n", "ldp x3, x10, [x5]", "add x13, x3, x10\n")
+FCASE(f_ldx,    "mov x10, #2\n add x13, x17, #1\n", "ldr x3, [x5, x10, lsl #3]", "add x13, x13, x3\n")
+FCASE(f_deep,   ADD10, "ldr x3, [x5]", ADD10)
+FCASE(f_pre,    "add x13, x17, #1\n", "stp x3, x13, [x5, #16]!", "add x3, x5, #0\n")
+
+static unsigned lines(const char *text) {
+    unsigned n = 0;
+    for (; *text != 0; text++)
+        n += *text == '\n';
+    return n;
+}
+
+static int fault_case(const char *name, void (*fn)(void *), char *at, const char *text,
+        uint64_t *good, uint64_t *bad, uint64_t addr_off, uint64_t *peek_at,
+        uint64_t want_x3, uint64_t want_x26, uint64_t want_peek,
+        uint64_t out3, uint64_t out26, uint64_t out5, int check_reached) {
+    good[0] = 0xa0; good[1] = 0xa1; good[2] = 0;
+    if (mprotect(bad, PG, PROT_READ | PROT_WRITE) != 0)
+        return 1;
+    bad[0] = 0xb0; bad[1] = 0xb1; bad[2] = 0xb2; bad[3] = 0; bad[4] = 0;
+    if (mprotect(bad, PG, PROT_NONE) != 0)
+        return 1;
+    memset(&seen, 0, sizeof(seen));
+    seen.page = bad;
+    seen.peek_at = peek_at;
+    struct fargs fa = {good, bad, {0, 0, 0}};
+    uint64_t *out = fa.out;
+    int failures = 0;
+    if (!check_reached) {
+        fn(&fa);
+    } else {
+        struct made made = made_by(fn, &fa);
+        if (made.pieces < 1 || made.steps < lines(text)) {
+            printf("stitch_run: fault %s: not stitched (%llu stitched gadgets made, of %llu steps; want 1, of %u)\n",
+                   name, made.pieces, made.steps, lines(text));
+            failures++;
+        }
+    }
+    if (seen.count != 1 || seen.pc != (uint64_t) at || seen.addr != (uint64_t) bad + addr_off ||
+            seen.x3 != want_x3 || seen.x13 != want_x26 || seen.x5 != (uint64_t) bad ||
+            seen.peek != want_peek || out[0] != out3 || out[1] != out26 || out[2] != out5) {
+        printf("stitch_run: fault %s: %d fault(s) at pc %#llx (want %p) addr %#llx (want %#llx), "
+               "x3=%#llx (want %#llx) x13=%#llx (want %#llx) x5=%#llx (want %p) mem=%#llx (want %#llx); "
+               "after: x3=%#llx (want %#llx) x13=%#llx (want %#llx) x5=%#llx (want %#llx)\n", name, seen.count,
+               (unsigned long long) seen.pc, (void *) at, (unsigned long long) seen.addr,
+               (unsigned long long) ((uint64_t) bad + addr_off),
+               (unsigned long long) seen.x3, (unsigned long long) want_x3,
+               (unsigned long long) seen.x13, (unsigned long long) want_x26,
+               (unsigned long long) seen.x5, (void *) bad,
+               (unsigned long long) seen.peek, (unsigned long long) want_peek,
+               (unsigned long long) out[0], (unsigned long long) out3,
+               (unsigned long long) out[1], (unsigned long long) out26,
+               (unsigned long long) out[2], (unsigned long long) out5);
+        failures++;
+    }
+    return failures;
+}
+
+static int faults(void) {
+    uint64_t *good = mmap(NULL, 2 * PG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (good == MAP_FAILED)
+        return 1;
+    uint64_t *bad = (uint64_t *) ((char *) good + PG);
+    struct sigaction sa = {.sa_sigaction = on_segv, .sa_flags = SA_SIGINFO};
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
+    uint64_t g = (uint64_t) good, b = (uint64_t) bad;
+    int failures = 0;
+    // twice: the first pass translates, the second runs what was translated
+    for (int pass = 0; pass < 2; pass++) {
+        int r = pass == 0 && stitch_checked;
+        // The first body faults: nothing after it has run.
+        failures += fault_case("LD;alu;alu;alu", f_first, f_first_f, f_first_text, good, bad, 0, NULL,
+                0x333, 0x262, 0, 0xb1 ^ g, (0xb1 ^ g) + 2, b, r);
+        // A middle one: the two before it have committed, its own destination is untouched.
+        failures += fault_case("alu;alu;LD;alu;alu", f_middle, f_middle_f, f_middle_text, good, bad, 8, NULL,
+                (g + 8) ^ g, g + 8, 0, 0xb1 + g + 9, g + 9, b, r);
+        // The last.
+        failures += fault_case("alu;alu;LD", f_last, f_last_f, f_last_text, good, bad, 0, NULL,
+                g + 9, g + 8, 0, g + 9, 0xb0, b, r);
+        // A store: the store before it is in memory, the one that faults is not.
+        failures += fault_case("alu;st;ST;alu", f_store, f_store_f, f_store_text, good, bad, 8, &good[2],
+                0x333, 0x263, 0x263, 0x334, 0x263, b, r);
+        failures += fault_case("alu;LDP;alu", f_ldp, f_ldp_f, f_ldp_text, good, bad, 0, NULL,
+                0x333, g, 0, 0xb0, 0x161, b, r);
+        failures += fault_case("mov;alu;LDX;alu", f_ldx, f_ldx_f, f_ldx_text, good, bad, 16, NULL,
+                0x333, g + 1, 0, 0xb2, g + 1 + 0xb2, b, r);
+        // Ten bodies in, ten to go.
+        failures += fault_case("alu*10;LD;alu*10", f_deep, f_deep_f, f_deep_text, good, bad, 0, NULL,
+                0x333, 0x26c, 0, 0xb0, 0x276, b, r);
+        // A writeback that faults has not moved its base.
+        failures += fault_case("alu;STP!;alu", f_pre, f_pre_f, f_pre_text, good, bad, 16, NULL,
+                0x333, g + 1, 0, b + 16, g + 1, b + 16, r);
+    }
+    munmap(good, 2 * PG);
+    return failures;
+}
+
+int main(int argc, char **argv) {
+    int as_is = 0;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--ranges") == 0)
+            printf("stitch_run: cases %p %p\n", (void *) __start_stitch_cases, (void *) __stop_stitch_cases);
+        else if (strcmp(argv[i], "--as-is") == 0)
+            as_is = 1;
+    }
+    stitch_setup(as_is);
+    int failures = values() + faults();
+    if (stitch_restore && write_small("/proc/ish/arm64_jit_fuse", "stitch=0\n") != 0) {
+        printf("stitch_run: could not turn the stitch bit back off\n");
+        failures++;
+    }
+    if (failures != 0) {
+        printf("stitch_run: FAIL failures=%d\n", failures);
+        return 1;
+    }
+    printf("stitch_run: PASS\n");
+    return 0;
+}
+
+#else
+
+int main(void) {
+    printf("stitch_run: PASS\n");
+    return 0;
+}
+
+#endif

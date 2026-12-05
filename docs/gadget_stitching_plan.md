@@ -4,7 +4,9 @@ Started 2026-12-04. Status: **on by default** since step 5's first form,
 forwarding between adjacent bodies (2026-12-04). It is correct on the arm64
 suite and on its own test, and on the Mac CLI it is 5-10% faster than the pairs
 alone on 7-Zip, Python, gzip and the digests, and flat on gcc (see
-"Forwarding inside a stitched gadget"). Timing on the M4 and the A10X is next.
+"Forwarding inside a stitched gadget"). On the M4 iPad, in an Xcode build, it
+is 8.3% faster on 7-Zip, 15-24% on three of the five digests and 1-6% on
+Python (2026-12-05). The A10X is not timed yet.
 docs/TODO.md has the entry.
 
 ## The idea
@@ -322,6 +324,31 @@ alternated in one binary, 4 rounds; medians:
 the lowest coverage in §1 (37% self at K=1024 against a 61% ceiling): its time
 is spread over more blocks than a 1024-entry table holds.
 
+**On the M4 iPad (2026-12-05).** An Xcode build of beaee7a18
+(Debug-ApplePleaseFixFB19282108, built on MBP5 and signed on the Air), M4 iPad
+Pro, the Alpine3.24.2-aarch64 root through mount-root.sh. `stitch=0` and
+`stitch=1` alternated in the one app (tests/bench-ab/benchf.sh, 6 rounds; the
+digests 4 rounds with digest.sh, 48 MB each), battery 95% and charging,
+thermal nominal throughout; medians:
+
+| workload | stitch off | stitch on | |
+|---|---|---|---|
+| 7-Zip (`7z b 1 -mmt1 -md22`), MIPS | 1314 | 1423 | 8.3% faster |
+| pybench fib, ms | 73.5 | 69.0 | 6.1% faster |
+| pybench method | 318.5 | 314.0 | 1.4% faster |
+| pybench dict | 860.5 | 830.0 | 3.5% faster |
+| pybench str | 429.0 | 422.0 | 1.6% faster |
+| md5sum, ms | 377.5 | 285.5 | 24.4% faster |
+| sha1sum | 492.5 | 491.0 | flat |
+| sha256sum | 1104.5 | 902.5 | 18.3% faster |
+| sha512sum | 646.5 | 546.5 | 15.5% faster |
+| cksum | 358.0 | 357.5 | flat |
+
+The off and on ranges do not overlap for 7-Zip (1288-1331 against 1414-1431),
+fib, md5, sha256 and sha512. The device agrees with the Mac on 7-Zip (8.3%
+against 8.6%); the digests gain more on the device in the three that gain at
+all.
+
 `echo stitch=0 > /proc/ish/arm64_jit_fuse` turns it off; `fwd=0` turns off
 forwarding in stitched gadgets as in pairs.
 
@@ -373,9 +400,10 @@ forwarding in stitched gadgets as in pairs.
    kept live across the run, and the shape becomes which earlier body each
    operand reads.
 6. **Timing.** The `stitch` bit off and on, alternated: done on the Mac CLI
-   for the prototype and for step 5. Then:
-   - tests/bench-ab on the M4 and the A10X, one build per lever (1–3, then 4,
-     then 5);
+   for the prototype and for step 5, and on the M4 iPad for step 5
+   (2026-12-05). Then:
+   - tests/bench-ab on the A10X, and on both iPads for each later lever (4,
+     then deeper forwarding);
    - pybench, 7-Zip, the digests and a gcc compile.
 7. **riscv64.** The same machinery: its frag.h, pairs.h and gen.c pass already
    mirror arm64's. i386 and amd64 have no frag.h bodies, so they are not in

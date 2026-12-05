@@ -74,6 +74,7 @@ UIViewController *ISHCreateToolbarKeysViewController(void) {
 @property (weak, nonatomic) IBOutlet UITableViewCell *initialWindowCell;
 @property (weak, nonatomic) IBOutlet UITableViewCell *diagnosticsCell;
 @property (weak, nonatomic) IBOutlet UISwitch *disableDimmingSwitch;
+@property (weak, nonatomic) IBOutlet UISwitch *keepKeyboardHiddenSwitch;
 @property (weak, nonatomic) IBOutlet UISwitch *enableMulticoreSwitch;
 @property (weak, nonatomic) IBOutlet UISwitch *enableHLESwitch;
 @property (weak, nonatomic) IBOutlet UISwitch *enableCryptoAccelSwitch;
@@ -422,7 +423,7 @@ UIViewController *ISHCreateDiagnosticsNavigationController(void) {
                           [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"],
                           [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"]];
 
-    [UserPreferences.shared observe:@[@"capsLockMapping", @"fontSize", @"launchCommand", @"bootCommand", @"shouldLockSleepNanoseconds"]
+    [UserPreferences.shared observe:@[@"capsLockMapping", @"fontSize", @"launchCommand", @"bootCommand", @"shouldLockSleepNanoseconds", @"keepKeyboardHiddenInMouseMode"]
                             options:0 owner:self usingBlock:^(typeof(self) self) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [self _updateUI];
@@ -524,6 +525,7 @@ UIViewController *ISHCreateDiagnosticsNavigationController(void) {
     NSAssert(NSThread.isMainThread, @"This method needs to be called on the main thread");
     [self _forgetGuestSshdEnabled];
     self.disableDimmingSwitch.on = UserPreferences.shared.shouldDisableDimming;
+    self.keepKeyboardHiddenSwitch.on = UserPreferences.shared.keepKeyboardHiddenInMouseMode;
     self.enableMulticoreSwitch.on = UserPreferences.shared.shouldEnableMulticore;
     self.enableHLESwitch.on = UserPreferences.shared.shouldEnableHLE;
     self.enableCryptoAccelSwitch.on = UserPreferences.shared.shouldEnableCryptoAccel;
@@ -1382,6 +1384,10 @@ static NSString *ISHContainerExportCountString(long count) {
 
 - (IBAction)disableDimmingChanged:(id)sender {
     UserPreferences.shared.shouldDisableDimming = self.disableDimmingSwitch.on;
+}
+
+- (IBAction)keepKeyboardHiddenChanged:(id)sender {
+    UserPreferences.shared.keepKeyboardHiddenInMouseMode = self.keepKeyboardHiddenSwitch.on;
 }
 
 - (IBAction)enableCryptoAccelChanged:(id)sender {

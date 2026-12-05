@@ -262,6 +262,30 @@ function selectionContainsPoint(selection, x, y) {
     return false;
 }
 let pressOnSelection = false;
+// Whether the program reads the mouse goes along, so that with "Keep Keyboard Hidden" on a tap in
+// it is only a click and the keyboard stays down (after upstream iSH #2796).
+function focusTerminal() {
+    native.focus({mouseReporting: term.vt.mouseReport != term.vt.MOUSE_REPORT_DISABLED});
+}
+// A two-finger tap is how the keyboard comes up in such a program; TerminalView recognises it.
+// WebKit would also make it an Alt-click at the midpoint and the program would get that click.
+// Cancelling the END of a touch that had a second finger in it stops that click. Upstream
+// cancels the start, which also stops a two-finger swipe from scrolling the program.
+let multiFingerTouch = false;
+term.scrollPort_.screen_.addEventListener('touchstart', (e) => {
+    if (e.touches.length >= 2)
+        multiFingerTouch = true;
+}, {capture: true, passive: true});
+term.scrollPort_.screen_.addEventListener('touchend', (e) => {
+    if (multiFingerTouch && term.vt.mouseReport != term.vt.MOUSE_REPORT_DISABLED)
+        e.preventDefault();
+    if (e.touches.length == 0)
+        multiFingerTouch = false;
+}, {capture: true, passive: false});
+term.scrollPort_.screen_.addEventListener('touchcancel', (e) => {
+    if (e.touches.length == 0)
+        multiFingerTouch = false;
+}, {capture: true, passive: true});
 term.scrollPort_.screen_.addEventListener('mousedown', (e) => {
     const selection = liveSelection();
     pressOnSelection = selection != null && selectionContainsPoint(selection, e.clientX, e.clientY);
@@ -272,7 +296,7 @@ term.scrollPort_.screen_.addEventListener('mousedown', (e) => {
     // instead, so that one is left alone.
     if (selection != null && !e.shiftKey)
         selection.removeAllRanges();
-    native.focus();
+    focusTerminal();
 });
 // Focus again once the click is over, unless it left a selection behind (a drag or a double
 // click that selected text, which is about to be copied). The press is delivered before the
@@ -285,7 +309,7 @@ term.scrollPort_.screen_.addEventListener('mouseup', (e) => {
     }
     setTimeout(() => {
         if (liveSelection() == null)
-            native.focus();
+            focusTerminal();
     }, 0);
 });
 exports.setFocused = (focus) => {

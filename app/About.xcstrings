@@ -846,6 +846,136 @@
         }
       }
     },
+    "KKH-Ce-Lab.text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tastatur ausgeblendet lassen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Keyboard Hidden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener el teclado oculto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garder le clavier masqué"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーボードを隠したままにする"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키보드 숨긴 상태로 유지"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manter o Teclado Oculto"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не показывать клавиатуру"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持键盘隐藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持鍵盤隱藏"
+          }
+        }
+      }
+    },
+    "KKH-Sc-Sec.footerTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ist „Tastatur ausgeblendet lassen“ an, ist ein Tippen in einem Programm, das die Maus verwendet, etwa htop oder mc, nur ein Klick, und die Tastatur bleibt ausgeblendet. Mit zwei Fingern tippen, um sie einzublenden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With Keep Keyboard Hidden on, a tap in a program that uses the mouse, such as htop or mc, is only a click and the keyboard stays down. Tap with two fingers to bring it up."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Mantener el teclado oculto activado, un toque en un programa que usa el ratón, como htop o mc, es solo un clic y el teclado no aparece. Toca con dos dedos para mostrarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec Garder le clavier masqué activé, un toucher dans un programme qui utilise la souris, comme htop ou mc, n'est qu'un clic et le clavier reste masqué. Touchez avec deux doigts pour l'afficher."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「キーボードを隠したままにする」がオンのとき、htop や mc などマウスを使うプログラム内でのタップはクリックとしてだけ扱われ、キーボードは表示されません。表示するには 2 本指でタップします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키보드 숨긴 상태로 유지가 켜져 있으면 htop이나 mc처럼 마우스를 사용하는 프로그램에서의 탭은 클릭으로만 처리되고 키보드는 나타나지 않습니다. 키보드를 표시하려면 두 손가락으로 탭하십시오."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com Manter o Teclado Oculto ativado, um toque em um programa que usa o mouse, como htop ou mc, é apenas um clique e o teclado não aparece. Toque com dois dedos para exibi-lo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если включено «Не показывать клавиатуру», касание в программе, которая работает с мышью, например htop или mc, — это только щелчок, и клавиатура не появляется. Коснитесь двумя пальцами, чтобы показать её."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开“保持键盘隐藏”后，在使用鼠标的程序（如 htop 或 mc）中轻点只算一次点按，键盘不会弹出。用两指轻点即可显示键盘。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟「保持鍵盤隱藏」後，在使用滑鼠的程式（如 htop 或 mc）中點一下只算一次點按，鍵盤不會跳出。用兩指點一下即可顯示鍵盤。"
+          }
+        }
+      }
+    },
     "Lc1-nc-lb1.text" : {
       "extractionState" : "manual",
       "localizations" : {

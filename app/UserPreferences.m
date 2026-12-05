@@ -21,6 +21,7 @@ static NSString *const kPreferenceHideExtraKeysWithExternalKeyboardKey = @"Hide 
 static NSString *const kPreferenceMaximizeScreenSpaceKey = @"Maximize Screen Space";
 static NSString *const kPreferenceShowTerminalQuickButtonsKey = @"Show Terminal Quick Buttons";
 static NSString *const kPreferenceAutoShowKeyboardKey = @"Auto Show Keyboard";
+static NSString *const kPreferenceKeepKeyboardHiddenInMouseModeKey = @"Keep Keyboard Hidden in Mouse Mode";
 static NSString *const kPreferenceDisplayTouchpadModeKey = @"Display Touchpad Mode";
 static NSString *const kPreferenceWorkspaceLaunchCountKey = @"Workspaces At Launch";
 static NSString *const kPreferenceOverrideControlSpaceKey = @"Override Control Space";
@@ -334,6 +335,7 @@ void amd64_jit_preference_set(bool enabled) {
             kPreferenceWorkspaceStyleKey: @(WorkspaceStyleModern),
             kPreferenceShowTerminalQuickButtonsKey: @(YES),
             kPreferenceAutoShowKeyboardKey: @(YES),
+            kPreferenceKeepKeyboardHiddenInMouseModeKey: @(NO),
             kPreferenceDisplayTouchpadModeKey: @(NO),
             kPreferenceWorkspaceLaunchCountKey: @(1),
             kPreferenceThemeKey: @"Solarized",
@@ -378,6 +380,7 @@ void amd64_jit_preference_set(bool enabled) {
             @"maximize_screen_space": kPreferenceMaximizeScreenSpaceKey,
             @"show_terminal_quick_buttons": kPreferenceShowTerminalQuickButtonsKey,
             @"auto_show_keyboard": kPreferenceAutoShowKeyboardKey,
+            @"keep_keyboard_hidden_in_mouse_mode": kPreferenceKeepKeyboardHiddenInMouseModeKey,
             @"display_touchpad_mode": kPreferenceDisplayTouchpadModeKey,
             @"workspace_launch_count": kPreferenceWorkspaceLaunchCountKey,
             @"override_control_space": kPreferenceOverrideControlSpaceKey,
@@ -443,6 +446,7 @@ void amd64_jit_preference_set(bool enabled) {
             kPreferenceMaximizeScreenSpaceKey: property(maximizeScreenSpace),
             kPreferenceShowTerminalQuickButtonsKey: property(showTerminalQuickButtons),
             kPreferenceAutoShowKeyboardKey: property(autoShowKeyboard),
+            kPreferenceKeepKeyboardHiddenInMouseModeKey: property(keepKeyboardHiddenInMouseMode),
             kPreferenceDisplayTouchpadModeKey: property(displayTouchpadMode),
             kPreferenceWorkspaceLaunchCountKey: property(workspaceLaunchCount),
             kPreferenceOverrideControlSpaceKey: property(overrideControlSpace),
@@ -580,6 +584,19 @@ void amd64_jit_preference_set(bool enabled) {
 
 - (void)setAutoShowKeyboard:(BOOL)autoShowKeyboard {
     [_defaults setBool:autoShowKeyboard forKey:kPreferenceAutoShowKeyboardKey];
+}
+
+// MARK: keepKeyboardHiddenInMouseMode
+- (BOOL)keepKeyboardHiddenInMouseMode {
+    return [_defaults boolForKey:kPreferenceKeepKeyboardHiddenInMouseModeKey];
+}
+
+- (void)setKeepKeyboardHiddenInMouseMode:(BOOL)keepKeyboardHiddenInMouseMode {
+    [_defaults setBool:keepKeyboardHiddenInMouseMode forKey:kPreferenceKeepKeyboardHiddenInMouseModeKey];
+}
+
+- (BOOL)validateKeepKeyboardHiddenInMouseMode:(id *)value error:(NSError **)error {
+    return [*value isKindOfClass:NSNumber.class];
 }
 
 // MARK: displayTouchpadMode

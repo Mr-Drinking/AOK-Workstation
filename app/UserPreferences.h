@@ -62,6 +62,10 @@ extern NSString *const kThemeBackgroundColor;
 @property BOOL hideStatusBar;
 @property BOOL showTerminalQuickButtons;
 @property BOOL autoShowKeyboard;
+// A tap in a program that has mouse reporting on (htop, mc, vim with
+// mouse=a) goes to the program without raising the software keyboard. A
+// two-finger tap still raises it. Off by default.
+@property BOOL keepKeyboardHiddenInMouseMode;
 // The Wayland display takes a finger as a touchpad (drag moves the pointer
 // from where it is, tap clicks, two fingers scroll or right-click) rather
 // than as the pointer itself. Off by default. GH #628.

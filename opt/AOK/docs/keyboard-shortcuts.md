@@ -86,6 +86,16 @@ in application mode (less, man). There a swipe, a trackpad or a mouse wheel goes
 to the program, as wheel reports naming the cell under your finger or as Up and
 Down arrows, and the scrollback stays put until the program exits (571).
 
+### Tapping in programs that use the mouse
+
+A tap on the terminal brings up the on-screen keyboard. In a program that turned
+on mouse reporting (htop, mc, vim with `mouse=a`) the tap is also a click, and
+the keyboard can cover what you meant to click. **Settings → Keep Keyboard
+Hidden** makes such a tap only a click: the keyboard stays down. Tap with two
+fingers to bring it up. With a hardware keyboard the setting does nothing, since
+there is no on-screen keyboard to keep away. Off by default; from Linux it is
+`/proc/ish/defaults/keep_keyboard_hidden_in_mouse_mode` (571).
+
 **Settings → External Keyboard** changes a few of these:
 
 | Setting | Effect |

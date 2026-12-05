@@ -11,6 +11,7 @@
 #import "UIApplication+OpenURL.h"
 #import "NSObject+SaneKVO.h"
 #import "Diagnostics.h"
+#import <GameController/GameController.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -83,9 +84,14 @@ struct rowcol {
     NSMutableArray<UIKeyCommand *> *_keyCommands;
     // Tap-to-focus for the touches the page cannot see (see -focusTapped:).
     UITapGestureRecognizer *_focusTapRecognizer;
+    UITapGestureRecognizer *_twoFingerFocusRecognizer;
     // The keyboard was in this terminal when its page went away; give it back
     // once a page is up again.
     BOOL _refocusWhenPageReturns;
+    // Whether the keyboard was here when the latest touch came down. A tap in
+    // the page hands first responder to the web view before term.js asks for
+    // it back, so by then it is too late to ask.
+    BOOL _hadKeyboardAtTouch;
 }
 @property (nonatomic) NSMutableArray *functionKeys;
 @property ScrollbarView *scrollbarView;
@@ -169,6 +175,20 @@ struct rowcol {
     _focusTapRecognizer.delegate = self;
     [self addGestureRecognizer:_focusTapRecognizer];
 
+    // A two-finger tap always brings the keyboard up. It is the way back when
+    // "Keep Keyboard Hidden" has a tap go to a program that uses the mouse
+    // (after upstream iSH #2796). Recognised here rather than in the page,
+    // which would see a two-finger scroll begin the same way; the page only
+    // cancels the touch, so that WebKit does not also make it a click.
+    _twoFingerFocusRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                       action:@selector(focusTapped:)];
+    _twoFingerFocusRecognizer.numberOfTouchesRequired = 2;
+    _twoFingerFocusRecognizer.cancelsTouchesInView = NO;
+    _twoFingerFocusRecognizer.delaysTouchesBegan = NO;
+    _twoFingerFocusRecognizer.delaysTouchesEnded = NO;
+    _twoFingerFocusRecognizer.delegate = self;
+    [self addGestureRecognizer:_twoFingerFocusRecognizer];
+
     UserPreferences *prefs = UserPreferences.shared;
     [prefs observe:@[@"capsLockMapping", @"optionMapping", @"backtickMapEscape", @"overrideControlSpace"]
            options:0 owner:self usingBlock:^(typeof(self) self) {
@@ -243,9 +263,16 @@ static BOOL ISHSubtreeHoldsFirstResponder(UIView *view) {
     [self takeKeyboardFocusAsked:YES];
 }
 
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    // The web view and the scroll view have their own two-finger recognizers;
+    // the keyboard comes up whatever they make of the tap.
+    return gestureRecognizer == _twoFingerFocusRecognizer;
+}
+
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
     if (gestureRecognizer != _focusTapRecognizer)
         return YES;
+    _hadKeyboardAtTouch = self.isFirstResponder;
     if (self.isFirstResponder)
         return NO;     // the keyboard is already here
     // A touch the page will see is the page's business -- including the ones
@@ -614,6 +641,18 @@ static void ISHRecordTerminalViewEvent(NSString *event, Terminal *terminal, NSDi
     if ([message.name isEqualToString:@"syncFocus"]) {
         self.terminalFocused = self.terminalFocused;
     } else if ([message.name isEqualToString:@"focus"]) {
+        // "Keep Keyboard Hidden" (after upstream iSH #2796): a tap in a
+        // program that reads the mouse is a click, not a request to type, so
+        // it does not raise the software keyboard. A two-finger tap does.
+        // Only RAISE: when the keyboard was up as the tap came down it stays
+        // up, though the tap took first responder away on its way to the page.
+        // Not with a hardware keyboard: there is no software keyboard to keep
+        // away, and first responder is what routes its keys to the terminal.
+        NSDictionary *body = [message.body isKindOfClass:NSDictionary.class] ? message.body : nil;
+        BOOL mouseReporting = [body[@"mouseReporting"] isKindOfClass:NSNumber.class] && [body[@"mouseReporting"] boolValue];
+        if (mouseReporting && !_hadKeyboardAtTouch && UserPreferences.shared.keepKeyboardHiddenInMouseMode &&
+            GCKeyboard.coalescedKeyboard == nil)
+            return;
         if (!self.isFirstResponder) {
             [self becomeFirstResponder];
         }

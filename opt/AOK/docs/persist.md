@@ -135,6 +135,10 @@ Each opens that applet in a Workspace window, optionally on a file:
     ws-filemanager /etc
     ws-audio                       # no file: just open the applet
 
+An applet that keeps to one window -- the Launcher, Music, the Browser, the
+Equalizer, Sound and Notifications -- is not opened twice: its launcher brings
+the window already open to the front, from another Desktop if need be.
+
 `ws-wayland` opens the Wayland desktop, or brings forward the one already
 running rather than starting a second, as the dock does. In the Wayland
 Display startup mode there is no Workspace to open it in, so it says so and

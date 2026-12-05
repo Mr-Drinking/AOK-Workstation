@@ -7603,7 +7603,17 @@ static UIResponder *ISHWorkspaceFirstResponderAmongViewControllers(UIViewControl
             return;
         }
     }
-    [self openWorkspaceToolWindowWithIdentifier:toolIdentifier];
+    ISHWorkspaceContainedWindowView *existingWindow = [self desktopWindowForToolIdentifier:toolIdentifier];
+    ISHWorkspaceContainedWindowView *windowView = [self openWorkspaceToolWindowWithIdentifier:toolIdentifier];
+    // An applet kept to one window (the Launcher, Music, the Browser, the
+    // Equalizer, Sound, Notifications) comes back as the window already open,
+    // wherever it sits in the stack, and `ws-sound` behind three other windows
+    // looked like it did nothing. Bring it up as a new window opens: on top,
+    // leaving the keyboard where it is, since a new one does not take it either.
+    if (windowView != nil && windowView == existingWindow) {
+        [self.desktopSurfaceView bringSubviewToFront:windowView];
+        [self refreshDockButtons];
+    }
 }
 
 - (void)ensureDefaultWorkspaceUtilitiesOpen {

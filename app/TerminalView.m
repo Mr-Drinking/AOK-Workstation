@@ -12,6 +12,7 @@
 #import "NSObject+SaneKVO.h"
 #import "Diagnostics.h"
 #import <GameController/GameController.h>
+#import <UIKit/UIGestureRecognizerSubclass.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -78,13 +79,27 @@ struct rowcol {
 - (BOOL)isEmpty { return self.startPosition.offset == self.endPosition.offset; }
 @end
 
-@interface TerminalView () <UIGestureRecognizerDelegate> {
+// Sees every touch that begins in the terminal, the page's included, and takes
+// no part in it: it fails at once and only remembers the touch, whose phase
+// UIKit keeps current (see -webViewMayTakeFirstResponder:).
+@interface AOKTouchWatcher : UIGestureRecognizer
+@property (nonatomic, weak, readonly) UITouch *lastTouch;
+@end
+@implementation AOKTouchWatcher
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    _lastTouch = touches.anyObject;
+    self.state = UIGestureRecognizerStateFailed;
+}
+@end
+
+@interface TerminalView () <UIGestureRecognizerDelegate, AOKWebViewHost> {
     // Every key command the terminal claims; -keyCommands narrows it while an
     // IME composition is open.
     NSMutableArray<UIKeyCommand *> *_keyCommands;
     // Tap-to-focus for the touches the page cannot see (see -focusTapped:).
     UITapGestureRecognizer *_focusTapRecognizer;
     UITapGestureRecognizer *_twoFingerFocusRecognizer;
+    AOKTouchWatcher *_touchWatcher;
     // The keyboard was in this terminal when its page went away; give it back
     // once a page is up again.
     BOOL _refocusWhenPageReturns;
@@ -189,6 +204,12 @@ struct rowcol {
     _twoFingerFocusRecognizer.delegate = self;
     [self addGestureRecognizer:_twoFingerFocusRecognizer];
 
+    _touchWatcher = [[AOKTouchWatcher alloc] initWithTarget:nil action:nil];
+    _touchWatcher.cancelsTouchesInView = NO;
+    _touchWatcher.delaysTouchesBegan = NO;
+    _touchWatcher.delaysTouchesEnded = NO;
+    [self addGestureRecognizer:_touchWatcher];
+
     UserPreferences *prefs = UserPreferences.shared;
     [prefs observe:@[@"capsLockMapping", @"optionMapping", @"backtickMapEscape", @"overrideControlSpace"]
            options:0 owner:self usingBlock:^(typeof(self) self) {
@@ -257,6 +278,24 @@ static BOOL ISHSubtreeHoldsFirstResponder(UIView *view) {
         self.wantsKeyboardFocus(userAsked);
     else
         [self becomeFirstResponder];
+}
+
+// A tap in the page has WebKit make the web view first responder, and term.js
+// gives it back once the click reaches the page (focusTerminal). With the
+// keyboard up, every tap took it from the terminal and handed it back: the
+// keyboard went and came back, key repeat stopped, input not yet sent was
+// discarded, and about one tap in eight (in the simulator, 2026-12-05) left
+// the web view holding it and the keyboard gone. The web view needs first
+// responder only to select text, and a long press asks for it while the finger
+// is still down; a trackpad or a mouse is left as it was. So a finger or a
+// pencil that has already lifted does not take it from a terminal that has it.
+- (BOOL)webViewMayTakeFirstResponder:(WKWebView *)webView {
+    if (!self.isFirstResponder)
+        return YES;
+    UITouch *touch = _touchWatcher.lastTouch;
+    if (touch == nil || (touch.type != UITouchTypeDirect && touch.type != UITouchTypePencil))
+        return YES;
+    return touch.phase != UITouchPhaseEnded && touch.phase != UITouchPhaseCancelled;
 }
 
 - (void)focusTapped:(UITapGestureRecognizer *)recognizer {

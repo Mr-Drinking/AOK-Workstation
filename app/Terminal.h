@@ -10,6 +10,12 @@
 
 struct tty;
 
+// The view a terminal's web view is shown in, which may keep first responder
+// from it (see -[CustomWebView becomeFirstResponder] in Terminal.m).
+@protocol AOKWebViewHost <NSObject>
+- (BOOL)webViewMayTakeFirstResponder:(WKWebView *)webView;
+@end
+
 @interface Terminal : NSObject
 
 + (Terminal *)terminalWithType:(int)type number:(int)number;

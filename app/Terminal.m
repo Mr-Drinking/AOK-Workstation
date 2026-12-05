@@ -141,6 +141,13 @@ static const char ISHDeviceAttributesReply[] = "\x1b[?1;2c";
 @implementation CustomWebView
 - (BOOL)becomeFirstResponder {
     if (@available(iOS 13.4, *)) {
+        for (UIView *view = self.superview; view != nil; view = view.superview) {
+            if ([view conformsToProtocol:@protocol(AOKWebViewHost)]) {
+                if (![(id<AOKWebViewHost>)view webViewMayTakeFirstResponder:self])
+                    return NO;
+                break;
+            }
+        }
         return [super becomeFirstResponder];
     }
     return NO;

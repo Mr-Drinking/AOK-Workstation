@@ -51,6 +51,11 @@ enum OverrideAppearance {
 // userAsked is YES for a tap, which takes focus whatever "Show Keyboard
 // Automatically" says, exactly as a tap the page handled already does.
 @property (nonatomic, copy) void (^wantsKeyboardFocus)(BOOL userAsked);
+// Called on the main thread after this view has become or stopped being the
+// first responder. TerminalViewController shows the key row it hosts itself
+// (with a hardware keyboard) only while the terminal has the keyboard, the way
+// UIKit shows an input accessory view.
+@property (nonatomic, copy) void (^firstResponderDidChange)(void);
 
 #pragma mark External display
 

@@ -303,6 +303,13 @@ static NSArray<NSString *> *ISHSessionCommandWithFallback(NSArray<NSString *> *c
 @property (nonatomic) BOOL accessoryBarChangePending;
 @property (nonatomic) BOOL accessoryBarChangeScheduled;
 @property (nonatomic) BOOL accessoryBarRetryScheduled;
+@property (nonatomic) CFTimeInterval accessoryBarChangePendingSince;
+// The key row as a plain subview of this view, while UIKit must not host it
+// (a hardware keyboard is attached) -- see -_updateAccessoryBar. Non-nil
+// exactly while it is installed here.
+@property (nonatomic) NSArray<NSLayoutConstraint *> *selfHostedKeyRowConstraints;
+@property (nonatomic) BOOL barViewTranslatesAutoresizingMask;
+@property (nonatomic) BOOL keepClearOfKeyRowScheduled;
 @property (nonatomic) BOOL hasExternalKeyboard;
 // For the bottom padding (-_idleBottomPadding): whether an on-screen keyboard
 // was covering the bottom of the view at the last keyboard notification, and
@@ -670,6 +677,12 @@ static const NSInteger kMaximumTerminalFontSize = 72;
     __weak typeof(self) weakTerminalSelf = self;
     self.termView.wantsKeyboardFocus = ^(BOOL userAsked) {
         [weakTerminalSelf focusTerminalAttempt:0 userAsked:userAsked];
+    };
+    // A key row this controller hosts itself shows only while the terminal has
+    // the keyboard (-_updateSelfHostedKeyRow).
+    self.barViewTranslatesAutoresizingMask = self.barView.translatesAutoresizingMaskIntoConstraints;
+    self.termView.firstResponderDidChange = ^{
+        [weakTerminalSelf _updateSelfHostedKeyRow];
     };
 
     if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
@@ -1860,8 +1873,10 @@ static const void *ISHToolbarCustomKeySendsKey = &ISHToolbarCustomKeySendsKey;
     [self.terminalStartupSpinner stopAnimating];
 }
 
+// The bar carries the gear and the switcher, so these float only while the user
+// has hidden it.
 - (BOOL)_shouldShowFloatingSettingsButton {
-    return self.termView.inputAccessoryView == nil;
+    return [self _keyRowHiddenByPreference];
 }
 
 - (void)_updateFloatingSettingsButtonVisibility {
@@ -2340,11 +2355,18 @@ static const NSInteger kMaxConsecutiveQuickSessionExits = 3;
 //
 // Only a docked keyboard's row: a floating keyboard's is narrow and sits
 // over the terminal by design (see -keyboardDidSomething:), a hardware keyboard's
-// has its own inset, and a Workspace window is placed clear of the keyboard.
+// has its own inset, and a Workspace window is placed clear of the keyboard. The
+// exception is the row this view hosts itself (-_updateSelfHostedKeyRow), which
+// is inside this view whatever the keyboard and wherever the view is.
 - (void)_keepClearOfExtraKeys {
-    if (self.embeddedInWorkspaceWindow || self.hasExternalKeyboard)
-        return;
-    UIView *bar = self.termView.inputAccessoryView;
+    UIView *bar;
+    if ([self _keyRowSelfHosted]) {
+        bar = self.barView;
+    } else {
+        if (self.embeddedInWorkspaceWindow || self.hasExternalKeyboard)
+            return;
+        bar = self.termView.inputAccessoryView;
+    }
     if (bar == nil || bar.window == nil || bar.hidden)
         return;
     CGRect frame = [self.view convertRect:bar.bounds fromView:bar];
@@ -2478,37 +2500,56 @@ static const NSInteger kMaxConsecutiveQuickSessionExits = 3;
 // call via the "Hide extra keys with external keyboard" switch -- it used to be forced
 // on iPad regardless of that switch, which defeated the setting there and is exactly
 // what discussion #450 asked to have back (an Esc key alongside a hardware keyboard).
-- (UIInputView *)_wantedAccessoryBar {
-    BOOL hide = self.hasExternalKeyboard && UserPreferences.shared.hideExtraKeysWithExternalKeyboard;
-    return hide ? nil : self.barView;
+- (BOOL)_keyRowHiddenByPreference {
+    return self.hasExternalKeyboard && UserPreferences.shared.hideExtraKeysWithExternalKeyboard;
 }
 
-// The key row is the terminal's inputAccessoryView, so showing or hiding it means a
-// reloadInputViews -- and that must not happen while the keyboard is moving between
-// placements. A reload mid-move hands UIKit a new input view set, which it applies in
-// the move's completion against the placement it is moving to. On an iPad with Apple
-// Intelligence and a hardware keyboard that can be the floating assistant, where
-// -[UIInputWindowControllerHostingItem setInputAccessoryView:] (nil included) pins a
-// host view to the responder's input assistant view; the terminal, its shortcut
-// groups emptied (TerminalView -awakeFromNib), has none, and the nil anchor raised in
-// -inputAssistantHostView (TestFlight 564 and 565, iPad13,9, iOS 27.2.1). And the row
-// is decided from keyboard-frame notifications, which arrive during exactly those
-// moves. So a change waits for the keyboard to settle (UIKeyboardDidChangeFrame) and
-// is decided again then, on the state at that moment.
+- (BOOL)_hardwareKeyboardAttached {
+    return GCKeyboard.coalescedKeyboard != nil;
+}
+
+// UIKit hosts the key row (as the terminal's inputAccessoryView) only while no
+// hardware keyboard is attached. With one, the row is a plain subview of this
+// view instead (-_updateSelfHostedKeyRow), and UIKit is given no accessory view.
+//
+// Why: on an iPad with Apple Intelligence and a hardware keyboard, UIKit puts the
+// keyboard in a floating-assistant placement, and there installing any accessory
+// view raises inside UIKit. -[UIInputWindowControllerHostingItem
+// setInputAccessoryView:] then calls -inputAssistantHostView, which pins a new host
+// view to the responder's input assistant view, and the terminal has none: its
+// shortcut groups are emptied (TerminalView -awakeFromNib), so the anchor is nil
+// and +[NSLayoutConstraint constraintWithAnchor:...] throws. That is Organizer point
+// DJKaaL975OyXR-: iPad13,9 on 564 and 565, iPad14,3 on 570, all iOS 27.2.1, all
+// from -[UIInputWindowController changeToInputViewSet:] installing a non-nil
+// accessory at the end of a placement move. Waiting for the keyboard to settle
+// before a reload (567) did not stop it (570), because UIKit installs the
+// accessory again on its own moves. An input view set whose accessory is nil
+// never gets there: changeToInputViewSet: only takes the old accessory out of its
+// superview (disassembled from the iOS 27.0 simulator runtime, 2026-12-05).
+- (UIInputView *)_wantedAccessoryBar {
+    return [self _hardwareKeyboardAttached] ? nil : self.barView;
+}
+
+// Handing the row back to UIKit is the dangerous direction: it must not happen
+// while UIKit can still be in a floating-assistant placement. So with the
+// keyboard up it waits until the keyboard has settled and a software keyboard is
+// on screen (-_applyPendingAccessoryBarChange), and the row stays self-hosted
+// until then. Taking the row away from UIKit is safe at any moment.
 - (void)_updateAccessoryBar {
     UIInputView *wanted = [self _wantedAccessoryBar];
     if (self.termView.inputAccessoryView == wanted) {
         self.accessoryBarChangePending = NO;
-        return;
-    }
-    if (!self.termView.isFirstResponder) {
-        // No keyboard is up for this view: nothing is moving, and nothing to reload.
+    } else if (wanted == nil || !self.termView.isFirstResponder) {
+        // Taking it from UIKit, or no keyboard is up for this view: nothing to wait for.
         self.accessoryBarChangePending = NO;
-        self.termView.inputAccessoryView = wanted;
-        return;
+        [self _setTerminalAccessoryView:wanted];
+    } else {
+        if (!self.accessoryBarChangePending)
+            self.accessoryBarChangePendingSince = CACurrentMediaTime();
+        self.accessoryBarChangePending = YES;
+        [self _scheduleAccessoryBarChange];
     }
-    self.accessoryBarChangePending = YES;
-    [self _scheduleAccessoryBarChange];
+    [self _updateSelfHostedKeyRow];
 }
 
 - (void)_scheduleAccessoryBarChange {
@@ -2525,14 +2566,20 @@ static const NSInteger kMaxConsecutiveQuickSessionExits = 3;
 - (void)_applyPendingAccessoryBarChange {
     if (!self.accessoryBarChangePending)
         return;
-    if (self.keyboardInMotion) {
-        // -keyboardDidSomething: applies it when the move ends. A move whose end is
-        // never announced must not hold the row back for good, though. Generous,
-        // because a main thread busy at start-up (three of the crashes came 13-20 s
-        // after launch) stretches a quarter-second move well past a second, and
-        // giving up early would land the reload in the very move it waits out.
+    UIInputView *wanted = [self _wantedAccessoryBar];
+    // Only a row being handed to UIKit waits, and only while the keyboard is up.
+    BOOL mustWait = wanted != nil && self.termView.isFirstResponder &&
+        (self.keyboardInMotion || !self.softwareKeyboardCoversBottom);
+    if (mustWait) {
+        // -keyboardDidSomething: tries again when a move ends. A move whose end is
+        // never announced, or a software keyboard that never comes, must not keep
+        // the row from UIKit for good, though: by then UIKit and GameController
+        // agree there is no hardware keyboard. Generous, because a main thread busy
+        // at start-up stretches a quarter-second move well past a second.
         const CFTimeInterval giveUpAfter = 5.0;
-        CFTimeInterval waited = CACurrentMediaTime() - self.keyboardMotionStartedAt;
+        CFTimeInterval since = MAX(self.accessoryBarChangePendingSince,
+                                   self.keyboardInMotion ? self.keyboardMotionStartedAt : 0);
+        CFTimeInterval waited = CACurrentMediaTime() - since;
         if (waited < giveUpAfter) {
             if (!self.accessoryBarRetryScheduled) {
                 self.accessoryBarRetryScheduled = YES;
@@ -2547,16 +2594,92 @@ static const NSInteger kMaxConsecutiveQuickSessionExits = 3;
         self.keyboardInMotion = NO;
     }
     self.accessoryBarChangePending = NO;
-    UIInputView *wanted = [self _wantedAccessoryBar];
-    if (self.termView.inputAccessoryView == wanted)
+    [self _setTerminalAccessoryView:wanted];
+    [self _updateSelfHostedKeyRow];
+}
+
+- (void)_setTerminalAccessoryView:(UIInputView *)view {
+    if (self.termView.inputAccessoryView == view)
         return;
-    self.termView.inputAccessoryView = wanted;
+    // UIKit adds the row to its own host; take it out of this view first.
+    if (view != nil)
+        [self _removeSelfHostedKeyRow];
+    self.termView.inputAccessoryView = view;
     [self _updateFloatingSettingsButtonVisibility];
     if (self.termView.isFirstResponder) {
         self.ignoreKeyboardMotion = YES; // avoid infinite recursion
         [self.termView reloadInputViews];
         self.ignoreKeyboardMotion = NO;
     }
+}
+
+// The row UIKit is not hosting, shown in this view while the terminal has the
+// keyboard -- when UIKit would have shown its accessory view.
+- (BOOL)_selfHostedKeyRowWanted {
+    return self.barView != nil && self.termView.inputAccessoryView == nil &&
+        self.termView.isFirstResponder && ![self _keyRowHiddenByPreference];
+}
+
+- (void)_updateSelfHostedKeyRow {
+    if (!self.isViewLoaded)
+        return;
+    UIInputView *bar = self.barView;
+    if (![self _selfHostedKeyRowWanted]) {
+        if (self.selfHostedKeyRowConstraints != nil) {
+            [self _removeSelfHostedKeyRow];
+            // The terminal no longer has to end above it.
+            [self _updateSafeAreaCompensation];
+        }
+        return;
+    }
+    if (bar.superview == self.view && self.selfHostedKeyRowConstraints != nil)
+        return;
+    // Not here yet, or UIKit took it out of this view while letting go of it.
+    [self _removeSelfHostedKeyRow];
+    bar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:bar];
+    // Rides a software keyboard's top if one is brought up; without one, sits on
+    // the view's bottom edge, its keys clear of the Home indicator through the
+    // row's own safe area (the stack is pinned to it in the storyboard).
+    UILayoutGuide *keyboard = self.view.keyboardLayoutGuide;
+    if (@available(iOS 17.0, *))
+        self.view.keyboardLayoutGuide.usesBottomSafeArea = NO;
+    self.selfHostedKeyRowConstraints = @[
+        [bar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [bar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [bar.bottomAnchor constraintEqualToAnchor:keyboard.topAnchor],
+    ];
+    [NSLayoutConstraint activateConstraints:self.selfHostedKeyRowConstraints];
+    [self _updateFloatingSettingsButtonVisibility];
+    [self _scheduleKeepClearOfKeyRow];
+}
+
+- (void)_removeSelfHostedKeyRow {
+    UIInputView *bar = self.barView;
+    if (self.selfHostedKeyRowConstraints != nil) {
+        [NSLayoutConstraint deactivateConstraints:self.selfHostedKeyRowConstraints];
+        self.selfHostedKeyRowConstraints = nil;
+    }
+    if (bar.superview == self.view) {
+        [bar removeFromSuperview];
+        bar.translatesAutoresizingMaskIntoConstraints = self.barViewTranslatesAutoresizingMask;
+    }
+    [self _updateFloatingSettingsButtonVisibility];
+}
+
+- (BOOL)_keyRowSelfHosted {
+    return self.selfHostedKeyRowConstraints != nil && self.barView.superview == self.view;
+}
+
+// From a layout pass: -_keepClearOfExtraKeys lays out again, so not from inside one.
+- (void)_scheduleKeepClearOfKeyRow {
+    if (self.keepClearOfKeyRowScheduled)
+        return;
+    self.keepClearOfKeyRowScheduled = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.keepClearOfKeyRowScheduled = NO;
+        [self _keepClearOfExtraKeys];
+    });
 }
 - (void)_updateStyleAnimated {
     [self _updateStyleFromPreferences:YES];
@@ -2610,6 +2733,8 @@ static const NSInteger kMaxConsecutiveQuickSessionExits = 3;
             self.bottomConstraint.constant = 0;
         }
         [self _updateFloatingSettingsButtonVisibility];
+        if ([self _keyRowSelfHosted])
+            [self _scheduleKeepClearOfKeyRow];
         return;
     }
 
@@ -2641,6 +2766,8 @@ static const NSInteger kMaxConsecutiveQuickSessionExits = 3;
         self.bottomConstraint.constant = [self _externalKeyboardBottomInset] + [self _idleBottomPadding];
     }
     [self _updateFloatingSettingsButtonVisibility];
+    if ([self _keyRowSelfHosted])
+        [self _scheduleKeepClearOfKeyRow];
 }
 
 // The margin was changed in Settings. With a hardware keyboard the line above
@@ -2705,6 +2832,9 @@ static const NSInteger kMaxConsecutiveQuickSessionExits = 3;
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    // The self-hosted row follows the keyboard layout guide; the terminal ends above it.
+    if ([self _keyRowSelfHosted])
+        [self _scheduleKeepClearOfKeyRow];
     UIView *probe = self.windowingControlsProbe;
     if (probe == nil || self.view.window == nil)
         return;
@@ -2734,6 +2864,8 @@ static const NSInteger kMaxConsecutiveQuickSessionExits = 3;
         self.keyboardInMotion = NO;
         if (self.accessoryBarChangePending)
             [self _scheduleAccessoryBarChange];
+        // Back in this view if UIKit took it out while letting go of it.
+        [self _updateSelfHostedKeyRow];
     } else {
         self.keyboardInMotion = YES;
         self.keyboardMotionStartedAt = CACurrentMediaTime();

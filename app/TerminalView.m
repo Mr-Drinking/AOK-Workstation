@@ -541,13 +541,19 @@ static void ISHRecordTerminalViewEvent(NSString *event, Terminal *terminal, NSDi
     self.terminalFocused = YES;
     [self.terminal requestRefresh];
     [self reloadInputViews];
-    return [super becomeFirstResponder];
+    BOOL became = [super becomeFirstResponder];
+    if (became && self.firstResponderDidChange != nil)
+        self.firstResponderDidChange();
+    return became;
 }
 - (BOOL)resignFirstResponder {
     self.terminalFocused = NO;
     [self stopKeyRepeat];
     [self discardPendingInput];
-    return [super resignFirstResponder];
+    BOOL resigned = [super resignFirstResponder];
+    if (resigned && self.firstResponderDidChange != nil)
+        self.firstResponderDidChange();
+    return resigned;
 }
 - (void)windowDidBecomeKey:(NSNotification *)notif {
     self.terminalFocused = YES;

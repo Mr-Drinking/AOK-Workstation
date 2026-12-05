@@ -17,8 +17,6 @@
 #include "fs/path.h"
 #include "fs/real.h"
 
-extern void task_ref_cnt_mod(struct task *task, int value);
-
 const NSFileCoordinatorWritingOptions NSFileCoordinatorWritingForCreating = NSFileCoordinatorWritingForMerging;
 
 @interface DirectoryPicker : NSObject <UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
@@ -364,52 +362,52 @@ static void iosfs_trace_symlink_event(const char *stage, struct mount *mount,
             posix_error, err);
 }
 
+// A regular file is opened inside a coordinated read, so that another app's
+// writer finishes first and an iCloud item is downloaded before its bytes are
+// read -- and only the open() is inside it. The read used to be held until the
+// descriptor closed, parked on a global-queue worker, and that hung the guest
+// two ways (#682, and upstream iSH's #1640): a coordinated write to a file the
+// guest still had open -- rename, unlink, utime -- waited for a read that waited
+// for a close that the writer's own task would never reach, since a coordinator
+// exempts only its own instance; and every open or mapped file held a worker, so
+// once the queue's 64 were taken the next open never ran at all. `git add` hit
+// both: it freshens a pack with utime() while holding it open, and keeps every
+// pack index it has searched mapped. Both waits were host waits, so no signal
+// got the task out. Held only for the open, this is what a POSIX open is: other
+// apps may change the file while it is open here.
 static struct fd *iosfs_open(struct mount *mount, const char *path, int flags, int mode) {
-    NSURL *url = url_for_path_in_mount(mount, path);
-
     struct statbuf stats;
     int err = iosfs_stat(mount, path, &stats);
 
     if (err == 0 && S_ISREG(stats.mode)) {
-        NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
-
-        __block NSError *error = nil;
-        __block struct fd *fd;
-        __block dispatch_semaphore_t file_opened = dispatch_semaphore_create(0);
-                task_ref_cnt_mod(current, 1);
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(void){
-            void (^operation)(NSURL *url) = ^(NSURL *url) {
-                fd = realfs_open(mount, path_for_url_in_mount(mount, url, path), flags, mode);
-
-                if (IS_ERR(fd)) {
-                    dispatch_semaphore_signal(file_opened);
-                } else {
-                    fd->ops = &iosfs_fdops;
-                    dispatch_semaphore_t file_closed = dispatch_semaphore_create(0);
-                    fd->data = (__bridge void *) file_closed;
-                    dispatch_semaphore_signal(file_opened);
-                    dispatch_semaphore_wait(file_closed, DISPATCH_TIME_FOREVER);
-                }
-            };
-
-            int options;
-            if (!(flags & O_WRONLY_) && !(flags & O_RDWR_)) {
+        @autoreleasepool {
+            NSURL *url = url_for_path_in_mount(mount, path);
+            NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+            NSError *error = nil;
+            // The accessor does not run when coordination fails; that is an
+            // error now, where it used to leave the caller waiting forever.
+            __block struct fd *fd = ERR_PTR(_EIO);
+            // Reading options for a coordinated read. A reader need not make
+            // other apps save first; a writer should, or it changes stale
+            // contents. (A writable open passed NSFileCoordinatorWritingFor-
+            // Merging here, whose bit as a reading option is
+            // ImmediatelyAvailableMetadataOnly: no save, and no download.)
+            NSFileCoordinatorReadingOptions options = 0;
+            if (!(flags & O_WRONLY_) && !(flags & O_RDWR_))
                 options = NSFileCoordinatorReadingWithoutChanges;
-            } else if (flags & O_CREAT_) {
-                options = NSFileCoordinatorWritingForCreating;
-            } else {
-                options = NSFileCoordinatorWritingForMerging;
-            }
-            [coordinator coordinateReadingItemAtURL:url options:options error:&error byAccessor:operation];
-        });
-                task_ref_cnt_mod(current, -1);
-        
-        dispatch_semaphore_wait(file_opened, DISPATCH_TIME_FOREVER);
-
-        int posix_error = posixErrorFromNSError(error);
-        return posix_error ? ERR_PTR(posix_error) : fd;
+            [coordinator coordinateReadingItemAtURL:url options:options error:&error byAccessor:^(NSURL *new_url) {
+                fd = realfs_open(mount, path_for_url_in_mount(mount, new_url, path), flags, mode);
+            }];
+            // An error means the accessor did not run, so there is no fd.
+            int posix_error = posixErrorFromNSError(error);
+            if (posix_error != 0)
+                return ERR_PTR(posix_error);
+            if (!IS_ERR(fd))
+                fd->ops = &iosfs_fdops;
+            return fd;
+        }
     }
-        
+
     struct fd *fd = realfs_open(mount, path, flags, mode);
     if (!IS_ERR(fd))
         fd->ops = &iosfs_fdops;
@@ -417,12 +415,7 @@ static struct fd *iosfs_open(struct mount *mount, const char *path, int flags, i
 }
 
 int iosfs_close(struct fd *fd) {
-    int err = realfs.close(fd);
-    if (fd->data != NULL) {
-        dispatch_semaphore_t file_closed = (__bridge dispatch_semaphore_t) fd->data;
-        dispatch_semaphore_signal(file_closed);
-    }
-    return err;
+    return realfs.close(fd);
 }
 
 static int iosfs_rename(struct mount *mount, const char *src, const char *dst) {

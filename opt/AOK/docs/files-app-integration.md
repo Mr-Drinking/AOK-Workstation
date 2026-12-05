@@ -120,7 +120,11 @@ until you unmount it.
   half a second, the same as on a root filesystem.
 - **Opening a file and changing anything are coordinated with other apps.** iOS
   has another app using the file save its pending changes first, which costs a
-  couple of milliseconds each time.
+  couple of milliseconds each time. The coordination covers the open, not the
+  time the file stays open, so programs that hold files open while they rename,
+  touch or delete them — `git` above all — and programs that hold hundreds of
+  files open work as they do anywhere else. It also means another app can change
+  a file while a guest program has it open, as with any shared folder.
 - **`-o unsafe` skips that too.** `mount -t ios -o unsafe . /mnt/photos` saves
   time only on a job that opens or changes many files, and it can read a file
   another app has not finished saving. It is not remembered: the mount that comes

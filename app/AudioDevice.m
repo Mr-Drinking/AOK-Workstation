@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #include "AudioDevice.h"
 #include "AudioOutput.h"
+#include "AudioActivity.h"
 #include "fs/dyndev.h"
 #include "fs/devices.h"
 #include "fs/poll.h"
@@ -130,6 +131,7 @@ static WavParseResult wav_parse_header(const uint8_t *bytes, size_t length, stru
 @property (nonatomic) int sampleRate;
 @property (nonatomic) int channels;
 @property (nonatomic) int format;
+@property (nonatomic, strong) AudioActivityStream *activity;
 
 - (ssize_t)writeBytes:(const void *)buf size:(size_t)size nonBlocking:(BOOL)nonBlocking;
 - (int)pollMask;
@@ -249,6 +251,7 @@ static WavParseResult wav_parse_header(const uint8_t *bytes, size_t length, stru
     int channels = _channels;
     unlock(&_lock);
 
+    [AudioActivity.shared updateStream:self.activity sampleRate:sampleRate channels:channels];
     AudioOutput *output = [[AudioOutput alloc] initWithSampleRate:sampleRate
                                                          channels:channels
                                                        dataSource:self];
@@ -564,6 +567,8 @@ static int audio_open(int major, int minor, struct fd *fd) {
     if (file == nil)
         return _ENOMEM;
     file.guestFD = fd;
+    // The format is settled when playback starts (ioctls, or a WAV header).
+    file.activity = [AudioActivity.shared registerStreamForDevice:@"/dev/dsp" capture:NO sampleRate:0 channels:0];
     fd->data = (void *) CFBridgingRetain(file);
     return 0;
 }
@@ -573,6 +578,8 @@ static int audio_close(struct fd *fd) {
     AudioDeviceFile *file = (__bridge AudioDeviceFile *) retainedFile;
     fd->data = NULL;
     int err = [file closeDevice];
+    [AudioActivity.shared unregisterStream:file.activity];
+    file.activity = nil;
     CFBridgingRelease(retainedFile);
     return err;
 }

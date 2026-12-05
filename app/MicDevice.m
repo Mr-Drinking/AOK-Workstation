@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #include "MicDevice.h"
 #include "AudioCapture.h"
+#include "AudioActivity.h"
 #include "fs/devices.h"
 #include "fs/poll.h"
 #include "kernel/errno.h"
@@ -12,6 +13,7 @@
 
 @property (nonatomic, assign) struct fd *guestFD;
 @property (nonatomic, strong) AudioCapture *capture;
+@property (nonatomic, strong) AudioActivityStream *activity;
 
 - (int)attach;
 - (void)detach;
@@ -30,10 +32,16 @@
         return err;
     }
     [self.capture addListener:self];
+    self.activity = [AudioActivity.shared registerStreamForDevice:@"/dev/mic"
+                                                          capture:YES
+                                                       sampleRate:self.capture.sampleRate
+                                                         channels:self.capture.channels];
     return 0;
 }
 
 - (void)detach {
+    [AudioActivity.shared unregisterStream:self.activity];
+    self.activity = nil;
     if (self.capture == nil)
         return;
     [self.capture removeListener:self];
@@ -46,7 +54,12 @@
 }
 
 - (int)pollMask {
-    return [self.capture bytesAvailable] != 0 ? POLL_READ : 0;
+    if ([self.capture bytesAvailable] != 0)
+        return POLL_READ;
+    // Stopped from the Sound applet: wake the poller so its read sees EIO.
+    if (![self.capture isRunning])
+        return POLL_READ | POLL_ERR;
+    return 0;
 }
 
 // Called by the core with no core lock held, so the wakeup it takes poll locks

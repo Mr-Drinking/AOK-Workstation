@@ -20,6 +20,7 @@
 #import "AudioLibrary.h"
 #import "MotePadDocumentStore.h"
 #import "WorkspaceFileManager.h"
+#import "WorkspaceSound.h"
 #import "WorkspaceMarkdownViewer.h"
 #import "WorkspaceImageViewer.h"
 #import "WorkspaceVideoPlayer.h"
@@ -151,6 +152,7 @@ static NSString *const ISHWorkspaceToolLLMIdentifier = @"llm";
 static NSString *const ISHWorkspaceToolLauncherIdentifier = @"launcher";
 static NSString *const ISHWorkspaceToolAudioIdentifier = @"audio";
 static NSString *const ISHWorkspaceToolEqualizerIdentifier = @"equalizer";
+static NSString *const ISHWorkspaceToolSoundIdentifier = @"sound";
 static NSString *const ISHWorkspaceToolMotePadIdentifier = @"motepad";
 static NSString *const ISHWorkspaceToolFileManagerIdentifier = @"filemanager";
 static NSString *const ISHWorkspaceToolMarkdownViewerIdentifier = @"markdown";
@@ -182,7 +184,7 @@ static NSArray<NSString *> *ISHWorkspaceOpenableToolIdentifiers(void) {
         tools = @[ISHWorkspaceToolMotePadIdentifier, ISHWorkspaceToolFileManagerIdentifier,
                   ISHWorkspaceToolMarkdownViewerIdentifier, ISHWorkspaceToolImageViewerIdentifier,
                   ISHWorkspaceToolVideoPlayerIdentifier, ISHWorkspaceToolTranscodeIdentifier, ISHWorkspaceToolAudioIdentifier,
-                  ISHWorkspaceToolEqualizerIdentifier,
+                  ISHWorkspaceToolEqualizerIdentifier, ISHWorkspaceToolSoundIdentifier,
                   ISHWorkspaceToolBrowserIdentifier, ISHWorkspaceToolLLMIdentifier,
                   ISHWorkspaceToolFilesystemsIdentifier, ISHWorkspaceToolStorageIdentifier,
                   ISHWorkspaceToolMonitorIdentifier, ISHWorkspaceToolNetworksIdentifier,
@@ -421,6 +423,9 @@ static NSString *ISHWorkspaceLauncherToolIdentifierForCommand(NSString *command)
         @"audio": ISHWorkspaceToolAudioIdentifier,
         @"equalizer": ISHWorkspaceToolEqualizerIdentifier,
         @"eq": ISHWorkspaceToolEqualizerIdentifier,
+        @"sound": ISHWorkspaceToolSoundIdentifier,
+        @"volume": ISHWorkspaceToolSoundIdentifier,
+        @"mic": ISHWorkspaceToolSoundIdentifier,
         @"motepad": ISHWorkspaceToolMotePadIdentifier,
         @"editor": ISHWorkspaceToolMotePadIdentifier,
         @"notepad": ISHWorkspaceToolMotePadIdentifier,
@@ -1126,6 +1131,8 @@ static CGSize ISHWorkspacePreferredToolContentSize(NSString *toolIdentifier) {
             return ISHWorkspaceLauncherContentSize(ISHWorkspaceLauncherShortcuts().count, NO);
         if ([toolIdentifier isEqualToString:ISHWorkspaceToolEqualizerIdentifier])
             return CGSizeMake(460, 300);
+        if ([toolIdentifier isEqualToString:ISHWorkspaceToolSoundIdentifier])
+            return CGSizeMake(340, 430);
         if ([toolIdentifier isEqualToString:ISHWorkspaceToolAudioIdentifier])
             return CGSizeMake(ISHWorkspaceAudioWindowWidth(), 510);
         if ([toolIdentifier isEqualToString:ISHWorkspaceToolMotePadIdentifier])
@@ -1183,6 +1190,8 @@ static CGSize ISHWorkspacePreferredToolContentSize(NSString *toolIdentifier) {
         return ISHWorkspaceLauncherContentSize(ISHWorkspaceLauncherShortcuts().count, NO);
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolEqualizerIdentifier])
         return CGSizeMake(460, 300);
+    if ([toolIdentifier isEqualToString:ISHWorkspaceToolSoundIdentifier])
+        return CGSizeMake(400, 430);
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolAudioIdentifier])
         return CGSizeMake(ISHWorkspaceAudioWindowWidth(), 470);
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolMotePadIdentifier])
@@ -1286,6 +1295,8 @@ static CGSize ISHWorkspaceMinimumToolContentSize(NSString *toolIdentifier) {
             return CGSizeMake(200, 80);
         if ([toolIdentifier isEqualToString:ISHWorkspaceToolEqualizerIdentifier])
             return CGSizeMake(340, 240);
+        if ([toolIdentifier isEqualToString:ISHWorkspaceToolSoundIdentifier])
+            return CGSizeMake(280, 240);
         if ([toolIdentifier isEqualToString:ISHWorkspaceToolAudioIdentifier])
             return CGSizeMake(ISHWorkspaceAudioWindowWidth(), 390);
         if ([toolIdentifier isEqualToString:ISHWorkspaceToolMotePadIdentifier])
@@ -1333,6 +1344,8 @@ static CGSize ISHWorkspaceMinimumToolContentSize(NSString *toolIdentifier) {
         return CGSizeMake(220, 96);
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolEqualizerIdentifier])
         return CGSizeMake(340, 240);
+    if ([toolIdentifier isEqualToString:ISHWorkspaceToolSoundIdentifier])
+        return CGSizeMake(300, 260);
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolAudioIdentifier])
         return CGSizeMake(ISHWorkspaceAudioWindowWidth(), 360);
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolMotePadIdentifier])
@@ -1410,6 +1423,8 @@ static NSString *ISHWorkspaceToolTitle(NSString *toolIdentifier) {
         return NSLocalizedString(@"Music", @"tool window title");
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolEqualizerIdentifier])
         return NSLocalizedString(@"Equalizer", @"tool window title");
+    if ([toolIdentifier isEqualToString:ISHWorkspaceToolSoundIdentifier])
+        return NSLocalizedString(@"Sound", @"tool window title");
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolMotePadIdentifier])
         return @"MotePad";
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolFileManagerIdentifier])
@@ -2907,6 +2922,8 @@ static UIViewController *ISHCreateWorkspaceToolViewController(NSString *toolIden
         return [WorkspaceAudioPlayerToolViewController new];
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolEqualizerIdentifier])
         return [WorkspaceEqualizerToolViewController new];
+    if ([toolIdentifier isEqualToString:ISHWorkspaceToolSoundIdentifier])
+        return [WorkspaceSoundToolViewController new];
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolMotePadIdentifier])
         return [WorkspaceMotePadToolViewController new];
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolFileManagerIdentifier])
@@ -2970,6 +2987,8 @@ NSString *ISHWorkspaceToolIdentifierForViewController(UIViewController *viewCont
         return ISHWorkspaceToolAudioIdentifier;
     if ([viewController isKindOfClass:WorkspaceEqualizerToolViewController.class])
         return ISHWorkspaceToolEqualizerIdentifier;
+    if ([viewController isKindOfClass:WorkspaceSoundToolViewController.class])
+        return ISHWorkspaceToolSoundIdentifier;
     if ([viewController isKindOfClass:WorkspaceMotePadToolViewController.class])
         return ISHWorkspaceToolMotePadIdentifier;
     if ([viewController isKindOfClass:WorkspaceFileManagerToolViewController.class])
@@ -4335,10 +4354,11 @@ static UIView *ISHWorkspaceFindFirstResponder(UIView *view) {
     // (same reveal behavior as openOrFocusWorkspaceToolIdentifier:).
     // The Browser likewise: a page opened from the File Manager or ws-browser
     // becomes a tab in the Browser already open. The Equalizer has one set of
-    // settings to show.
+    // settings to show, and so does Sound.
     if ([toolIdentifier isEqualToString:ISHWorkspaceToolAudioIdentifier] ||
             [toolIdentifier isEqualToString:ISHWorkspaceToolBrowserIdentifier] ||
-            [toolIdentifier isEqualToString:ISHWorkspaceToolEqualizerIdentifier]) {
+            [toolIdentifier isEqualToString:ISHWorkspaceToolEqualizerIdentifier] ||
+            [toolIdentifier isEqualToString:ISHWorkspaceToolSoundIdentifier]) {
         ISHWorkspaceContainedWindowView *existing = [self desktopWindowForToolIdentifier:toolIdentifier];
         if (existing != nil) {
             existing.workspaceDesktopIndex = self.activeDesktopIndex;
@@ -5687,6 +5707,7 @@ static NSString *ISHWorkspaceDesktopNamesSignature(NSArray<NSString *> *names) {
         @{@"name": NSLocalizedString(@"Clock", @"built-in launcher shortcut name"), @"command": @"{clock}"},
         @{@"name": NSLocalizedString(@"Monitor", @"built-in launcher shortcut name"), @"command": @"{monitor}"},
         @{@"name": NSLocalizedString(@"Networks", @"built-in launcher shortcut name"), @"command": @"{networks}"},
+        @{@"name": NSLocalizedString(@"Sound", @"built-in launcher shortcut name"), @"command": @"{sound}"},
         @{@"name": NSLocalizedString(@"Logs", @"built-in launcher shortcut name"), @"command": @"{logs}"},
         @{@"name": NSLocalizedString(@"Storage", @"built-in launcher shortcut name"), @"command": @"{storage}"},
         @{@"name": NSLocalizedString(@"Boot Images", @"built-in launcher shortcut name"), @"command": @"{images}"},
@@ -7799,6 +7820,7 @@ static UIResponder *ISHWorkspaceFirstResponderAmongViewControllers(UIViewControl
                 @{@"title": NSLocalizedString(@"Clock", @"utility menu item"), @"identifier": ISHWorkspaceToolClockIdentifier},
                 @{@"title": NSLocalizedString(@"Monitor", @"utility menu item"), @"identifier": ISHWorkspaceToolMonitorIdentifier},
                 @{@"title": NSLocalizedString(@"Networks", @"utility menu item"), @"identifier": ISHWorkspaceToolNetworksIdentifier},
+                @{@"title": NSLocalizedString(@"Sound", @"utility menu item"), @"identifier": ISHWorkspaceToolSoundIdentifier},
                 @{@"title": NSLocalizedString(@"Logs", @"utility menu item"), @"identifier": ISHWorkspaceToolStatusIdentifier},
             ],
         },

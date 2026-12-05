@@ -78,3 +78,18 @@ Notes:
   underrun.
 - Programs that write straight to `/dev/snd/pcmC0D0p` with `write(2)` are
   supported too; they do not have to go through alsa-lib.
+
+## The Sound applet
+
+In Workspace mode the **Sound** applet ([workspace.md](workspace.md#sound))
+lists the programs with any of these devices open, and has the controls:
+
+- **Stop** ends a recording under the programs reading it: their next read
+  fails with `EIO`, and `poll` reports `POLLERR` so a program waiting there
+  wakes to see it. Opening a capture device then fails with `EBUSY` until
+  every one of them has closed it.
+- With **Allow recording** off, opening `/dev/mic` or `pcmC0D0c` fails with
+  `EACCES`, the same error a refused iOS permission gives.
+- **Volume** and **Mute** apply to everything played through `/dev/dsp` and
+  `pcmC0D0p`. A program sees no difference: its writes are taken at the same
+  pace either way.

@@ -2167,6 +2167,7 @@ static void ISHWriteWorkspaceLaunchers(NSURL *binURL) {
         @"imageviewer": @"imageviewer", @"videoplayer": @"videoplayer", @"audio": @"audio",
         @"transcode": @"transcode",
         @"music": @"audio", @"equalizer": @"equalizer", @"eq": @"equalizer",
+        @"sound": @"sound",
         @"browser": @"browser", @"llm": @"llm", @"filesystems": @"filesystems",
         @"storage": @"storage", @"monitor": @"monitor", @"networks": @"networks",
         @"status": @"status", @"settings": @"settings", @"themes": @"themes",

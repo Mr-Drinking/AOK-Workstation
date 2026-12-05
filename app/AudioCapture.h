@@ -44,9 +44,18 @@ typedef NS_ENUM(int, AudioCaptureSampleFormat) {
 // Returns 0 or a negative guest errno: _EACCES when permission is refused,
 // _EIO when the session or the queue would not start, _EINTR when a signal
 // interrupted the wait for the permission prompt.
+// _EACCES as well when the Sound applet's "Allow recording" is off, and
+// _EBUSY after -revoke until every reader of the revoked capture has closed.
 - (int)acquire;
 - (void)releaseCapture;
 - (int)readerCount;
+
+// Stop the running capture under its readers (the Sound applet's Stop). Their
+// reads return _EIO and front-ends report POLL_ERR. A capture still starting
+// is undone when the start finishes, and that acquire returns _EACCES.
+- (void)revoke;
+// Whether the capture is running: acquired, started and not revoked.
+- (BOOL)isRunning;
 
 // Blocking read. Returns bytes copied, or a negative guest errno: _EAGAIN when
 // nonBlocking and the ring is empty, _EINTR when a signal interrupted the wait,

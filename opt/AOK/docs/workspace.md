@@ -29,7 +29,7 @@ Terminal lists your sessions and Utils lists every applet, in five groups:
   Music, MotePad, File Manager, Sessions, Themes, and LLM Chat when it is
   enabled in Settings (see [llm-chat.md](llm-chat.md)).
 - **Media** — Markdown, Image Viewer, Video Player, Media Converter, and Wayland (see below).
-- **Status** — Clock, Monitor, Networks, Logs.
+- **Status** — Clock, Monitor, Networks, Sound, Logs.
 - **Storage** — Storage, and Boot Images, which is the Filesystems screen
   described in [roots.md](roots.md).
 - **Support** — Settings, Diagnostics.
@@ -106,6 +106,29 @@ the Launcher, or `ws-eq`) shapes what Music plays: ten bands from 31 Hz to
 16 kHz, ±12 dB each, an on/off switch and presets (Flat, Bass Boost, Treble
 Boost, Vocal, Loudness, Rock). Settings are kept and apply as the sliders move.
 Sound from guest programs does not pass through it.
+
+## Sound
+
+**Sound** (the Status group in Utilities, the Launcher, or `ws-sound`) shows
+what guest programs are doing with audio ([audio.md](audio.md)) and puts
+controls over it:
+
+- **Microphone** names the programs recording, in red, with a **Stop** button
+  and a meter of the level being recorded. Stop turns the microphone off at
+  once; the programs reading it get an input/output error.
+- **Allow recording**: off, a program that opens `/dev/mic` or ALSA's capture
+  device gets "Permission denied", and turning it off stops a recording already
+  running. **Microphone access** under it is the iOS permission, with Open
+  Settings when it has been refused.
+- **Playback** has a meter, a volume and Mute for everything guest programs
+  play. They leave Music, which has its own volume, and the device volume
+  alone. The meter reads before the volume, so a muted program still shows
+  that it is playing.
+- **Programs using sound** lists each program with an audio device open: its
+  name and process ID, whether it plays (Output) or records (Input), the
+  device, the format and how long it has had it open.
+
+Allow recording, the volume and Mute are kept.
 
 ## Browser
 

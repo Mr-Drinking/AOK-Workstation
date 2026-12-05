@@ -1,5 +1,6 @@
 #import "AudioOutput.h"
 #import "AudioCapture.h"
+#import "AudioActivity.h"
 #import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioQueue.h>
 
@@ -232,6 +233,8 @@ static void AudioOutputCallback(void *userData, AudioQueueRef queue, AudioQueueB
         memset(dest + frames * 2 * sizeof(int16_t), 0,
                capacity - frames * 2 * sizeof(int16_t));
     }
+    // The Sound applet: measure it, then apply the guest volume and mute.
+    AudioActivityProcessPlayback(dest, capacity / sizeof(int16_t));
     buffer->mAudioDataByteSize = (UInt32) capacity;
     AudioQueueEnqueueBuffer(_queue, buffer, 0, NULL);
 }

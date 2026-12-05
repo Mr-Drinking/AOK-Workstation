@@ -165,6 +165,12 @@ void ISHWorkspaceForgetLayoutForSessionImage(NSString *_Nullable imagePath);
 - (UILabel *)workspaceThemeAccentLabelWithTextStyle:(UIFontTextStyle)textStyle monospaced:(BOOL)monospaced;
 - (UITextView *)workspaceThemeTextView;
 - (UIProgressView *)workspaceThemeProgressView;
+// An SF Symbol tinted with the theme's accent.
+- (UIImageView *)workspaceThemeAccentIconNamed:(NSString *)symbolName pointSize:(CGFloat)pointSize;
+// A row of an icon, a title and a right-aligned value; *valueLabel gets the value.
+- (UIView *)workspaceIconRowWithIcon:(NSString *)symbolName title:(NSString *)title valueLabel:(UILabel *_Nullable __strong *_Nullable)valueLabel;
+// A card holding `rows` stacked vertically.
+- (UIView *)workspaceRowsCardWithRows:(NSArray<UIView *> *)rows;
 - (NSDictionary<NSString *, UIColor *> *)workspaceTheme;
 - (void)workspaceApplyTheme;
 

@@ -8,6 +8,7 @@
 
 #include "AudioALSA.h"
 #include "AudioOutput.h"
+#include "AudioActivity.h"
 #include "AudioCapture.h"
 #include "fs/dev.h"
 #include "fs/devices.h"
@@ -531,6 +532,7 @@ static void alsa_put_string(uint8_t *p, size_t off, size_t cap, const char *s) {
 @property (nonatomic, strong) AudioOutput *output;
 @property (nonatomic, strong) AudioCapture *capture;
 @property (nonatomic) BOOL captureAcquired;
+@property (nonatomic, strong) AudioActivityStream *activity;
 
 - (int)ioctl:(int)cmd arg:(void *)arg size:(size_t)size;
 - (ssize_t)writeBytes:(const void *)buf size:(size_t)size nonBlocking:(BOOL)nonBlocking;
@@ -839,6 +841,7 @@ static void alsa_put_string(uint8_t *p, size_t off, size_t cap, const char *s) {
     _sampleRate = (int) rate;
     _channels = (int) channels;
     _frameBytes = frameBytes;
+    [AudioActivity.shared updateStream:self.activity sampleRate:(int) rate channels:(int) channels];
     _periodSize = periodSize;
     _bufferSize = bufferSize;
     _periodBytes = periodSize * (unsigned) frameBytes;
@@ -1506,7 +1509,10 @@ static void alsa_wr_mmap_status(uint8_t *p, alsa_layout_t layout, int state,
 - (void)closeStream {
     lock(&_lock, 0);
     _closing = YES;
+    AudioActivityStream *activity = self.activity;
+    self.activity = nil;
     unlock(&_lock);
+    [AudioActivity.shared unregisterStream:activity];
     [self stopPlayback];
     [self releaseCaptureIfAny];
     notify(&_spaceAvailable);
@@ -1542,6 +1548,9 @@ static void alsa_wr_mmap_status(uint8_t *p, alsa_layout_t layout, int state,
         AudioCapture *capture = [self captureReference];
         if (capture == nil)
             return POLL_ERR;
+        // Stopped from the Sound applet: wake the poller so its read sees EIO.
+        if ([capture bytesAvailable] == 0 && ![capture isRunning])
+            return POLL_READ | POLL_ERR;
         lock(&_lock, 0);
         size_t fb = _frameBytes ? _frameBytes : 1;
         unsigned bufferSize = _bufferSize;
@@ -1758,11 +1767,20 @@ static int alsa_pcm_open(int major, int minor, struct fd *fd) {
     else
         return _ENODEV;
 
+    // The Sound applet's "Allow recording": refuse at open, where arecord
+    // reports it, rather than at the first hw_params.
+    if (capture && !AudioActivity.shared.recordingAllowed)
+        return _EACCES;
+
     AudioPCMStream *stream = [AudioPCMStream new];
     if (stream == nil)
         return _ENOMEM;
     stream.isCapture = capture;
     stream.guestFD = fd;
+    stream.activity = [AudioActivity.shared registerStreamForDevice:capture ? @"/dev/snd/pcmC0D0c" : @"/dev/snd/pcmC0D0p"
+                                                            capture:capture
+                                                         sampleRate:0
+                                                           channels:0];
     fd->data = (void *) CFBridgingRetain(stream);
     return 0;
 }

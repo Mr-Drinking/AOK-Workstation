@@ -1,5 +1,6 @@
 #import "AudioCapture.h"
 #import "AudioInput.h"
+#import "AudioActivity.h"
 #import <AVFoundation/AVFoundation.h>
 
 #include "kernel/errno.h"
@@ -40,6 +41,12 @@ typedef NS_ENUM(int, AudioCapturePermission) {
     int _readers;
     BOOL _started;
     BOOL _starting;
+    // -revoke stopped the capture under readers that still hold it open. They
+    // read EIO, and no new capture starts until the last of them has closed.
+    BOOL _revoked;
+    // -revoke arrived while the capture was starting: the start is undone as
+    // soon as it finishes.
+    BOOL _revokePending;
 
     // Permission is requested once per process and every caller that arrives
     // while the prompt is up waits for the same answer.
@@ -176,8 +183,15 @@ typedef NS_ENUM(int, AudioCapturePermission) {
 #pragma mark - Reference counting
 
 - (int)acquire {
+    // The Sound applet's "Allow recording" switch.
+    if (!AudioActivity.shared.recordingAllowed)
+        return _EACCES;
     for (;;) {
         lock(&_lock, 0);
+        if (_revoked) {
+            unlock(&_lock);
+            return _EBUSY;
+        }
         if (_starting) {
             int err = wait_for(&_stateChanged, &_lock, NULL);
             unlock(&_lock);
@@ -200,14 +214,68 @@ typedef NS_ENUM(int, AudioCapturePermission) {
 
         int err = [self startCapture];
 
+        AudioInput *undone = nil;
         lock(&_lock, 0);
         _starting = NO;
-        if (err < 0)
+        if (err < 0) {
             _readers = 0;
+        } else if (_revokePending) {
+            undone = _input;
+            _input = nil;
+            _started = NO;
+            _readers = 0;
+            _readOffset = 0;
+            _writeOffset = 0;
+            _used = 0;
+            err = _EACCES;
+        }
+        _revokePending = NO;
         notify(&_stateChanged);
         unlock(&_lock);
+        if (undone != nil) {
+            [undone stop];
+            [self restoreSession];
+        }
         return err;
     }
+}
+
+- (void)revoke {
+    AudioInput *input = nil;
+    lock(&_lock, 0);
+    if (_starting) {
+        _revokePending = YES;
+        unlock(&_lock);
+        return;
+    }
+    if (!_started) {
+        unlock(&_lock);
+        return;
+    }
+    input = _input;
+    _input = nil;
+    _started = NO;
+    _revoked = YES;
+    _readOffset = 0;
+    _writeOffset = 0;
+    _used = 0;
+    // Readers parked in readIntoBuffer wake, find nothing and not started,
+    // and return _EIO.
+    notify(&_dataAvailable);
+    notify(&_stateChanged);
+    unlock(&_lock);
+
+    [input stop];
+    [self restoreSession];
+    // Poll waiters: the front-ends report POLL_ERR once capture is not running.
+    [self notifyListeners];
+}
+
+- (BOOL)isRunning {
+    lock(&_lock, 0);
+    BOOL running = _started;
+    unlock(&_lock);
+    return running;
 }
 
 - (void)releaseCapture {
@@ -222,6 +290,7 @@ typedef NS_ENUM(int, AudioCapturePermission) {
         input = _input;
         _input = nil;
         _started = NO;
+        _revoked = NO;
     }
     // Wake any reader parked in readIntoBuffer: it re-checks _started and gives
     // up with _EIO rather than waiting for data that will not come.
@@ -569,6 +638,7 @@ typedef NS_ENUM(int, AudioCapturePermission) {
     unlock(&_lock);
 
     if (produced) {
+        AudioActivityNoteCapture(bytes, length);
         notify(&_dataAvailable);
         [self notifyListeners];
     }

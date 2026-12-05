@@ -16,6 +16,9 @@ window.onload = async function() {
     term.getPrefs().set('screen-padding-size', 4);
     // Creating and preloading the <audio> element for this sometimes hangs WebKit on iOS 16 for some reason. Can be most easily reproduced by resetting a simulator and starting the app. System logs show Fig hanging while trying to do work.
     term.getPrefs().set('audible-bell-sound', '');
+    // Scrolling on the alternate screen sends arrow keys, like xterm's
+    // alternate scroll mode (DECSET 1007, which can still turn it off).
+    term.getPrefs().set('scroll-wheel-may-send-arrow-keys', true);
 
     term.onTerminalReady = onTerminalReady;
     term.decorate(document.getElementById('terminal'));
@@ -61,6 +64,7 @@ let oldProps = {};
 function syncProp(name, value) {
     if (oldProps[name] !== value)
         native.propUpdate(name, value);
+    oldProps[name] = value;
 }
 // Force a full viewport repaint after output, coalesced to one per animation
 // frame. Under iOS WKWebView, hterm's incremental dirty-row redraw can miss
@@ -101,6 +105,7 @@ exports.write = (data) => {
     // htop's box-drawing/meter characters. Streaming decode reassembles them.
     term.io.writeUTF8(lib.codec.stringToCodeUnitArray(data));
     syncProp('applicationCursor', term.keyboard.applicationCursor);
+    syncProp('applicationScroll', wantsScrollEvents());
     scheduleViewportRefresh();
 };
 term.io.sendString = term.io.onVTKeyStroke = (data) => {
@@ -304,6 +309,47 @@ exports.newScrollTop = (y) => {
     // two lines instead of one because the value you read out of scrollTop can be different from the value you write into it
     term.scrollPort_.screen_.scrollTop = y;
     lastScrollTop = term.scrollPort_.screen_.scrollTop;
+};
+
+// Scrolling in programs that handle it themselves (after upstream iSH #2827).
+// A program that turned on mouse reporting, or that is on the alternate screen
+// (which has no scrollback), gets a swipe instead of the scrollback: native
+// sends it here, and it becomes wheel events that go through hterm's own wheel
+// handling. That sends wheel reports in whatever encoding the program asked
+// for, or arrow keys as in xterm's alternate scroll mode.
+//
+// The same conditions as those under which hterm's onMouse_ takes a wheel event.
+function wantsScrollEvents() {
+    if (term.vt.mouseReport != term.vt.MOUSE_REPORT_DISABLED)
+        return true;
+    return !!term.scrollWheelArrowKeys_ && term.keyboard.applicationCursor && !term.isPrimaryScreen();
+}
+let applicationScrollRemainder = 0;
+// deltaY in points, positive to scroll down (the finger moving up); x and y
+// are where the finger is, in the web view.
+exports.applicationScroll = (deltaY, x, y) => {
+    // One wheel event per line scrolled, carrying the part of a line over to
+    // the next call. A change of direction starts afresh.
+    if (deltaY * applicationScrollRemainder < 0)
+        applicationScrollRemainder = 0;
+    applicationScrollRemainder += deltaY;
+    const lineHeight = term.scrollPort_.characterSize.height;
+    if (!(lineHeight > 0))
+        return;
+    const lines = Math.trunc(applicationScrollRemainder / lineHeight);
+    applicationScrollRemainder -= lines * lineHeight;
+    // The rows are in an iframe, so its events are in its coordinates. A wheel
+    // report names the cell under the finger.
+    const frame = term.scrollPort_.iframe_.getBoundingClientRect();
+    for (let i = 0; i < Math.abs(lines); i++) {
+        term.scrollPort_.screen_.dispatchEvent(new WheelEvent('wheel', {
+            deltaY: Math.sign(lines),
+            deltaMode: WheelEvent.DOM_DELTA_LINE,
+            clientX: x - frame.left,
+            clientY: y - frame.top,
+            cancelable: true,
+        }));
+    }
 };
 
 // Send scroll height and position to native code

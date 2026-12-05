@@ -126,6 +126,7 @@ static const char ISHDeviceAttributesReply[] = "\x1b[?1;2c";
 @property DelayedUITask *scrollToBottomTask;
 
 @property BOOL applicationCursor;
+@property BOOL applicationScroll;
 
 @property NSNumber *terminalsKey;
 @property NSUUID *uuid;

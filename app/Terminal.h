@@ -70,6 +70,11 @@ struct tty *ISHOpenTerminalForRestoredSession(void);
 
 - (NSString *)arrow:(char)direction;
 
+// The program handles scrolling itself: it turned on mouse reporting, or it is
+// on the alternate screen with application cursor keys (less, man, vim). A
+// swipe then goes to it instead of scrolling the scrollback. Use KVO on this.
+@property (readonly) BOOL applicationScroll;
+
 // Make this terminal no longer be the singleton terminal with its type and number. Will happen eventually if all references go away, but sometimes you want it to happen now.
 - (void)destroy;
 

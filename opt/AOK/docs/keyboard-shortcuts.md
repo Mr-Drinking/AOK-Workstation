@@ -68,10 +68,23 @@ Workspace's terminal window also has tabs:
 ### What the terminal sends to Linux
 
 Control with a letter sends that control character (⌃C is interrupt, ⌃D end of
-input, ⌃Z suspend, and so on). The arrows, Home, End, Page Up, Page Down and F1
-to F12 send the escape sequences an xterm sends, including their Shift, Control
-and Option forms, so ⌃← and ⌃→ move by word in shells and editors that expect
-them.
+input, ⌃Z suspend, and so on). The arrows, Home, End, Page Up, Page Down,
+Insert and F1 to F12 send the escape sequences an xterm sends, with any mix of
+Shift, Option and Control encoded as xterm encodes it (⌃← is `ESC [1;5D`, ⌥F1
+`ESC [1;3P`, ⌃⇧Page Up `ESC [5;6~`), so ⌃← and ⌃→ move by word in shells and
+editors that expect them, and tmux and vim tell every combination apart (571;
+before, some combinations sent nothing and ⌥F1 to ⌥F4 sent a sequence no
+terminfo entry knows). In Workspace, ⌃⌥← and ⌃⌥→ switch desktops instead
+(above); ⌃⌥↑ and ⌃⌥↓ still reach the program.
+
+### Scrolling in full-screen programs
+
+A swipe on the terminal scrolls back through what it printed, except in a
+program that handles scrolling itself: one that turned on mouse reporting (vim
+or tmux with the mouse on), or one on the alternate screen with the cursor keys
+in application mode (less, man). There a swipe, a trackpad or a mouse wheel goes
+to the program, as wheel reports naming the cell under your finger or as Up and
+Down arrows, and the scrollback stays put until the program exits (571).
 
 **Settings → External Keyboard** changes a few of these:
 

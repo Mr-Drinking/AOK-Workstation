@@ -89,6 +89,9 @@ struct rowcol {
 }
 @property (nonatomic) NSMutableArray *functionKeys;
 @property ScrollbarView *scrollbarView;
+// Takes over from the scroll view's own pan while the program handles
+// scrolling itself (-[Terminal applicationScroll]).
+@property UIPanGestureRecognizer *applicationScrollRecognizer;
 // A status-bar tap's scroll to the top is under way: it is animated, and no
 // finger is on the view, but the page has to follow it.
 @property (nonatomic) BOOL scrollingToTop;
@@ -135,6 +138,15 @@ struct rowcol {
     scrollbarView.bounces = NO;
     [self addSubview:scrollbarView];
 
+    // After upstream iSH #2827. A trackpad or mouse wheel scrolls through it
+    // too, as it does through the scroll view.
+    UIPanGestureRecognizer *applicationScrollRecognizer = self.applicationScrollRecognizer =
+        [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleApplicationScroll:)];
+    if (@available(iOS 13.4, *))
+        applicationScrollRecognizer.allowedScrollTypesMask = UIScrollTypeMaskAll;
+    applicationScrollRecognizer.enabled = NO;
+    [scrollbarView addGestureRecognizer:applicationScrollRecognizer];
+
     // Tap to focus, for the touches the page never sees. Everything that
     // raises the keyboard in a terminal otherwise runs in the PAGE: term.js
     // answers mousedown with native.focus(), and nothing on the native side
@@ -176,6 +188,7 @@ struct rowcol {
 - (void)dealloc {
     if (_terminal != nil) {
         [_terminal removeObserver:self forKeyPath:@"loaded"];
+        [_terminal removeObserver:self forKeyPath:@"applicationScroll"];
         [self uninstallTerminalView];
         _terminal = nil;
     }
@@ -196,7 +209,9 @@ static BOOL ISHSubtreeHoldsFirstResponder(UIView *view) {
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary<NSKeyValueChangeKey,id> *)change context:(void *)context {
-    if (object == _terminal) {
+    if (object == _terminal && [keyPath isEqualToString:@"applicationScroll"]) {
+        [self updateApplicationScroll];
+    } else if (object == _terminal) {
         if (_terminal.loaded) {
             [self installTerminalView];
             [self _updateStyle];
@@ -277,17 +292,21 @@ static void ISHRecordTerminalViewEvent(NSString *event, Terminal *terminal, NSDi
             [self.inputDelegate textDidChange:self];
         }
         [_terminal removeObserver:self forKeyPath:@"loaded"];
+        [_terminal removeObserver:self forKeyPath:@"applicationScroll"];
         [self uninstallTerminalView];
     }
 
     _terminal = terminal;
-    if (_terminal == nil)
+    if (_terminal == nil) {
+        [self updateApplicationScroll];
         return;
+    }
 
     ISHRecordTerminalViewEvent(@"terminalView.setTerminal.attach", _terminal,
                                @{@"loaded": _terminal.loaded ? @"yes" : @"no"} );
     [_terminal webView];
     [_terminal addObserver:self forKeyPath:@"loaded" options:NSKeyValueObservingOptionInitial context:nil];
+    [_terminal addObserver:self forKeyPath:@"applicationScroll" options:NSKeyValueObservingOptionInitial context:nil];
     [self installTerminalView];
     [self presetTerminalSize];
 }
@@ -643,6 +662,43 @@ static void ISHRecordTerminalViewEvent(NSString *event, Terminal *terminal, NSDi
           self.scrollingToTop))
         return;
     [self.terminal.webView evaluateJavaScript:[NSString stringWithFormat:@"exports.newScrollTop(%f)", scrollView.contentOffset.y] completionHandler:nil];
+}
+
+// A program with mouse reporting on, or on the alternate screen, scrolls
+// itself: a swipe goes to it as wheel reports or arrow keys (term.js,
+// exports.applicationScroll), and the scrollback stays where it is. Before,
+// the swipe scrolled the scrollback, which on the alternate screen holds only
+// stale lines, and less, man, vim and tmux never heard of it.
+- (void)updateApplicationScroll {
+    BOOL applicationScroll = self.terminal.applicationScroll;
+    self.scrollbarView.scrollEnabled = !applicationScroll;
+    self.applicationScrollRecognizer.enabled = applicationScroll;
+}
+
+- (void)handleApplicationScroll:(UIPanGestureRecognizer *)recognizer {
+    if (recognizer.state != UIGestureRecognizerStateChanged || !self.terminal.loaded)
+        return;
+    ScrollbarView *surface = self.scrollbarView;
+    CGPoint translation = [recognizer translationInView:surface];
+    [recognizer setTranslation:CGPointZero inView:surface];
+    // Where the finger is, in the web view, so that a wheel report names the
+    // cell under it. On an external display the web view is elsewhere and the
+    // swipe is on this view, so scale across.
+    WKWebView *webView = self.terminal.webView;
+    CGPoint location;
+    if ([webView isDescendantOfView:surface]) {
+        location = [recognizer locationInView:webView];
+    } else {
+        CGRect from = surface.bounds;
+        CGPoint point = [recognizer locationInView:surface];
+        CGSize to = webView.bounds.size;
+        location = CGPointMake(from.size.width > 0 ? (point.x - from.origin.x) * to.width / from.size.width : 0,
+                               from.size.height > 0 ? (point.y - from.origin.y) * to.height / from.size.height : 0);
+    }
+    // Moving the finger up scrolls down, as in the scroll view.
+    [webView evaluateJavaScript:[NSString stringWithFormat:@"exports.applicationScroll(%f, %f, %f)",
+                                 -translation.y, location.x, location.y]
+              completionHandler:nil];
 }
 
 - (BOOL)scrollViewShouldScrollToTop:(UIScrollView *)scrollView {

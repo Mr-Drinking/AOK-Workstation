@@ -50,6 +50,34 @@ miss it, answer it from Notification Center, or turn on **Allow
 notifications** in System Settings > Notifications > Workstation. On an iPhone
 or iPad the setting is in Settings > Notifications > Workstation.
 
+## The Notifications applet
+
+**Notifications** (the Status group in Utilities, the Launcher, or
+`ws-notifications`) is the Workspace's view of this device:
+
+- **Permission** says whether iOS lets AOK-Workstation post, with **Open
+  Settings** when it does not.
+- **Mute** stops notifications from showing without breaking the scripts that
+  send them: a write still succeeds and is listed, but nothing appears. It is
+  kept across launches, and it leaves Notify When Done alone.
+- **History** lists what has been sent since the app started, newest first:
+  the title, the text, the program and its process ID, the time, and what
+  became of it — Shown, Scheduled for a later time, Muted, Not allowed or
+  Failed. **Clear** empties it. The list is kept in memory only and holds the
+  last 200.
+
+## Notify When Done
+
+A Terminal window's ☰ menu has **Notify When Done**. Choose it while a command
+is running and you get a notification when that command finishes; choose it
+at the prompt and you get one when the next command you run finishes. The
+notification is titled with the command's name and says which window it ran in
+and how long it took. It is one notification: the watch ends with it, and until
+then the menu offers **Cancel Notify When Done**.
+
+It needs nothing in the guest and works with any shell, so it is the way to be
+told about a command you have already started.
+
 ## Things worth knowing
 
 - **A failed write says why.** The shell prints the error and `$?` is
@@ -60,6 +88,8 @@ or iPad the setting is in Settings > Notifications > Workstation.
   - "operation not permitted" (`EPERM`): notifications are not allowed;
   - "connection timed out" (`ETIMEDOUT`): iOS did not answer within five
     seconds — normally the first write, while the permission request is up.
+- **Mute does not fail a write.** A muted write returns success, so a script
+  cannot tell; the Notifications applet lists it as Muted.
 - **A trailing newline is fine**, so `echo` works without `-n`. A write that is
   only a newline does nothing.
 - **Reading it returns nothing** — end of file at once.

@@ -29,7 +29,7 @@ Terminal lists your sessions and Utils lists every applet, in five groups:
   Music, MotePad, File Manager, Sessions, Themes, and LLM Chat when it is
   enabled in Settings (see [llm-chat.md](llm-chat.md)).
 - **Media** — Markdown, Image Viewer, Video Player, Media Converter, and Wayland (see below).
-- **Status** — Clock, Monitor, Networks, Sound, Logs.
+- **Status** — Clock, Monitor, Networks, Sound, Notifications, Logs.
 - **Storage** — Storage, and Boot Images, which is the Filesystems screen
   described in [roots.md](roots.md).
 - **Support** — Settings, Diagnostics.
@@ -72,6 +72,10 @@ Tab**, or `exit` in it — closing the last closes the window. ⌘1 to ⌘9 and
 Focus, text size, [Snippets](snippets.md) and the dock all act on the tab
 showing. Saved layouts and [suspend to disk](suspend.md) keep every tab, in
 order, with the one that was showing still selected.
+
+The window menu's **Notify When Done** sends a notification when the command
+running in that terminal finishes, or the next one if none is running
+([notifications.md](notifications.md#notify-when-done)).
 
 ## MotePad
 
@@ -129,6 +133,16 @@ controls over it:
   device, the format and how long it has had it open.
 
 Allow recording, the volume and Mute are kept.
+
+## Notifications
+
+**Notifications** (the Status group in Utilities, the Launcher, or
+`ws-notifications`) lists what guest programs have sent to
+[`/dev/notification`](notifications.md) since the app started, with the
+program, the time and whether it was shown. **Mute** stops them showing while
+the writes still succeed, and **Permission** says whether iOS allows them, with
+Open Settings when it does not. See
+[notifications.md](notifications.md#the-notifications-applet).
 
 ## Browser
 

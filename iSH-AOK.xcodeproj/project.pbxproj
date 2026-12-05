@@ -160,6 +160,7 @@
 		AA01NOTIF0000000000BB01 /* NotificationDevice.m in Sources */ = {isa = PBXBuildFile; fileRef = AA02NOTIF0000000000BB02 /* NotificationDevice.m */; };
 		AA01AUDACT0000000000BB01 /* AudioActivity.m in Sources */ = {isa = PBXBuildFile; fileRef = AA02AUDACT0000000000BB02 /* AudioActivity.m */; };
 		AA01WSSND00000000000BB01 /* WorkspaceSound.m in Sources */ = {isa = PBXBuildFile; fileRef = AA02WSSND00000000000BB02 /* WorkspaceSound.m */; };
+		AA01WSNOT00000000000BB01 /* WorkspaceNotifications.m in Sources */ = {isa = PBXBuildFile; fileRef = AA02WSNOT00000000000BB02 /* WorkspaceNotifications.m */; };
 		AC2AD539A8142C5355A695A5 /* WorkspaceFileManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 8DA9B7B2A14CC33EF9CF003E /* WorkspaceFileManager.m */; };
 		AC2AD539A8142C5355A695B7 /* ShellFileBrowser.m in Sources */ = {isa = PBXBuildFile; fileRef = 8DA9B7B2A14CC33EF9CF00B7 /* ShellFileBrowser.m */; };
 		AC2AD539A8142C5355A695C1 /* Snippets.m in Sources */ = {isa = PBXBuildFile; fileRef = 8DA9B7B2A14CC33EF9CF00C1 /* Snippets.m */; };
@@ -682,6 +683,8 @@
 		AA03AUDACT0000000000BB03 /* AudioActivity.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AudioActivity.h; sourceTree = "<group>"; };
 		AA02WSSND00000000000BB02 /* WorkspaceSound.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = WorkspaceSound.m; sourceTree = "<group>"; };
 		AA03WSSND00000000000BB03 /* WorkspaceSound.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WorkspaceSound.h; sourceTree = "<group>"; };
+		AA02WSNOT00000000000BB02 /* WorkspaceNotifications.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = WorkspaceNotifications.m; sourceTree = "<group>"; };
+		AA03WSNOT00000000000BB03 /* WorkspaceNotifications.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WorkspaceNotifications.h; sourceTree = "<group>"; };
 		AA03NOTIF0000000000BB03 /* NotificationDevice.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NotificationDevice.h; sourceTree = "<group>"; };
 		B023928FD74F4E108378A110 /* AudioPlayerEngine.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = AudioPlayerEngine.h; sourceTree = "<group>"; };
 		B943617711E6F6314E471864 /* manifest.json */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
@@ -1276,6 +1279,8 @@
 				8DA9B7B2A14CC33EF9CF003E /* WorkspaceFileManager.m */,
 				AA03WSSND00000000000BB03 /* WorkspaceSound.h */,
 				AA02WSSND00000000000BB02 /* WorkspaceSound.m */,
+				AA03WSNOT00000000000BB03 /* WorkspaceNotifications.h */,
+				AA02WSNOT00000000000BB02 /* WorkspaceNotifications.m */,
 				438B54F5AE6878B6B1BF54F1 /* WorkspaceMarkdownViewer.h */,
 				3A510B0EF1C9B96522FE6860 /* WorkspaceMarkdownViewer.m */,
 				C100D3488E931E73E9A1AC8C /* WorkspaceImageViewer.h */,
@@ -2418,6 +2423,7 @@
 				E02D963E8F2A7D5D58954A0D /* MarkdownRenderer.m in Sources */,
 				AC2AD539A8142C5355A695A5 /* WorkspaceFileManager.m in Sources */,
 				AA01WSSND00000000000BB01 /* WorkspaceSound.m in Sources */,
+				AA01WSNOT00000000000BB01 /* WorkspaceNotifications.m in Sources */,
 				AC2AD539A8142C5355A695B7 /* ShellFileBrowser.m in Sources */,
 				AC2AD539A8142C5355A695C1 /* Snippets.m in Sources */,
 				826E8F9723237C5BAA6FDD6A /* WorkspaceMarkdownViewer.m in Sources */,

@@ -796,6 +796,18 @@ struct tty *ISHOpenTerminalForRestoredSession(void) {
     return session;
 }
 
+- (int)guestForegroundProcessGroup {
+    // The same lookup as guestSessionId.
+    struct tty *tty = tty_lookup_ref(self.type, self.number, NULL);
+    if (tty == NULL)
+        return 0;
+    lock(&tty->lock, 0);
+    int group = (int) tty->fg_group;
+    unlock(&tty->lock);
+    tty_put(tty);
+    return group;
+}
+
 - (void)setEnableVoiceOverAnnounce:(BOOL)enableVoiceOverAnnounce {
     _enableVoiceOverAnnounce = enableVoiceOverAnnounce;
     if (!self.loaded)

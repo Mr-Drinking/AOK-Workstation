@@ -13,6 +13,7 @@
 #include "fs/fd.h"
 #include "fs/poll.h"
 #include "kernel/errno.h"
+#include "kernel/task.h"
 #import "NotificationDevice.h"
 
 // The longest JSON object we will look at. An 8 KB cap matches /dev/url's and
@@ -180,6 +181,182 @@ static int notification_parse(NSDictionary *obj,
     return 0;
 }
 
+#pragma mark - History
+
+NSString *const AOKNotificationHistoryDidChangeNotification = @"AOKNotificationHistoryDidChangeNotification";
+static NSString *const kNotificationsMutedDefaultsKey = @"ISHGuestNotificationsMuted";
+static const NSUInteger kNotificationHistoryLimit = 200;
+
+@interface AOKNotificationRecord ()
+@property (nonatomic, readwrite) NSDate *date;
+@property (nonatomic, readwrite) NSString *title;
+@property (nonatomic, readwrite) NSString *body;
+@property (nonatomic, readwrite, nullable) NSString *command;
+@property (nonatomic, readwrite) int pid;
+@property (nonatomic, readwrite) NSTimeInterval delay;
+@property (nonatomic, readwrite) AOKNotificationOutcome outcome;
+@end
+
+@implementation AOKNotificationRecord
+@end
+
+@implementation AOKNotificationHistory {
+    NSMutableArray<AOKNotificationRecord *> *_records;
+}
+
++ (AOKNotificationHistory *)shared {
+    static AOKNotificationHistory *shared;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        shared = [AOKNotificationHistory new];
+    });
+    return shared;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self != nil)
+        _records = [NSMutableArray array];
+    return self;
+}
+
+- (void)postChange {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:AOKNotificationHistoryDidChangeNotification object:self];
+    });
+}
+
+// From a guest write, `current` is the writer; from the app it is NULL.
+- (AOKNotificationRecord *)addRecordWithTitle:(NSString *)title body:(NSString *)body
+                                        delay:(NSTimeInterval)delay fromGuest:(BOOL)fromGuest {
+    AOKNotificationRecord *record = [AOKNotificationRecord new];
+    record.date = [NSDate date];
+    record.title = title;
+    record.body = body;
+    record.delay = delay;
+    record.outcome = AOKNotificationOutcomePending;
+    struct task *task = fromGuest ? current : NULL;
+    if (task != NULL) {
+        char comm[sizeof(task->comm) + 1] = {0};
+        memcpy(comm, task->comm, sizeof(task->comm));
+        record.command = [NSString stringWithUTF8String:comm] ?: @"?";
+        record.pid = (int) task->tgid;
+    }
+    @synchronized (self) {
+        [_records insertObject:record atIndex:0];
+        if (_records.count > kNotificationHistoryLimit)
+            [_records removeLastObject];
+    }
+    [self postChange];
+    return record;
+}
+
+- (void)setOutcome:(AOKNotificationOutcome)outcome forRecord:(AOKNotificationRecord *)record {
+    @synchronized (self) {
+        record.outcome = outcome;
+    }
+    [self postChange];
+}
+
+- (NSArray<AOKNotificationRecord *> *)records {
+    @synchronized (self) {
+        return [_records copy];
+    }
+}
+
+- (void)clear {
+    @synchronized (self) {
+        [_records removeAllObjects];
+    }
+    [self postChange];
+}
+
+- (BOOL)muted {
+    return [NSUserDefaults.standardUserDefaults boolForKey:kNotificationsMutedDefaultsKey];
+}
+
+- (void)setMuted:(BOOL)muted {
+    [NSUserDefaults.standardUserDefaults setBool:muted forKey:kNotificationsMutedDefaultsKey];
+    [self postChange];
+}
+
+@end
+
+#pragma mark - Posting
+
+// Whether authorization has been asked for in this run. Guarded by
+// g_present_lock.
+static BOOL g_auth_requested = NO;
+
+// Hand a request to iOS, asking for permission first if this run has not yet.
+// `completion` runs once, on whatever queue iOS answers on, with whether the
+// request was accepted; the record's outcome is updated before it.
+//
+// Authorization is requested lazily, the first time something actually needs
+// to post (never at app launch). requestAuthorization presents a prompt; its
+// completion handler does not fire until the user answers, which is usually
+// longer than a write's timeout. So the post is chained INTO that completion
+// handler: the write itself returns _ETIMEDOUT while the prompt is pending
+// (per the timeout contract), but the notification still comes through once
+// the user allows it -- otherwise the one write that triggered the prompt
+// would silently drop its notification.
+static void notification_deliver(UNNotificationRequest *request, AOKNotificationRecord *record,
+                                 void (^completion)(BOOL posted)) {
+    notification_install_delegate();
+    UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+    AOKNotificationHistory *history = AOKNotificationHistory.shared;
+
+    [g_present_lock lock];
+    BOOL needsAuth = !g_auth_requested;
+    g_auth_requested = YES;
+    [g_present_lock unlock];
+
+    void (^postIfAuthorized)(BOOL) = ^(BOOL granted) {
+        if (!granted) {
+            [history setOutcome:AOKNotificationOutcomeNotAllowed forRecord:record];
+            completion(NO);
+            return;
+        }
+        [center addNotificationRequest:request
+                 withCompletionHandler:^(NSError *requestError) {
+            [history setOutcome:requestError == nil ? AOKNotificationOutcomeDelivered : AOKNotificationOutcomeFailed
+                      forRecord:record];
+            completion(requestError == nil);
+        }];
+    };
+
+    // Both requestAuthorization and addNotificationRequest must run on the
+    // main thread; a guest write arrives on whichever task thread made the
+    // syscall.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (needsAuth) {
+            [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound | UNAuthorizationOptionBadge)
+                                  completionHandler:^(BOOL granted, NSError *authError) {
+                postIfAuthorized(granted);
+            }];
+        } else {
+            // Already asked before; read the current status and post if authorized.
+            [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+                postIfAuthorized(settings.authorizationStatus == UNAuthorizationStatusAuthorized);
+            }];
+        }
+    });
+}
+
+void notification_post_from_app(NSString *title, NSString *body) {
+    UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
+    content.title = title;
+    content.body = body;
+    content.sound = [UNNotificationSound defaultSound];
+    UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:[[NSUUID UUID] UUIDString]
+                                                                          content:content
+                                                                          trigger:nil];
+    AOKNotificationRecord *record = [AOKNotificationHistory.shared addRecordWithTitle:title body:body delay:0 fromGuest:NO];
+    notification_deliver(request, record, ^(__unused BOOL posted) {});
+}
+
+#pragma mark - The device
+
 static ssize_t notification_write(struct fd *UNUSED(fd), const void *buf, size_t size) {
     if (size == 0)
         return 0;
@@ -238,8 +415,6 @@ static ssize_t notification_write(struct fd *UNUSED(fd), const void *buf, size_t
     if (content == nil)
         return (ssize_t) size;
 
-    UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
-
     // A request needs a non-nil identifier. When the write carried no "id", make
     // a unique one so every notification is its own request.
     NSString *requestId = ident;
@@ -259,61 +434,26 @@ static ssize_t notification_write(struct fd *UNUSED(fd), const void *buf, size_t
                                                        trigger:nil];
     }
 
-    // Authorization is requested lazily, the first time a write actually needs to
-    // post (never at app launch). requestAuthorization presents a prompt; its
-    // completion handler does not fire until the user answers, which is usually
-    // longer than the write timeout. So the post is chained INTO that completion
-    // handler: the write itself returns _ETIMEDOUT while the prompt is pending
-    // (per the timeout contract), but the notification still comes through once
-    // the user allows it -- otherwise the one write that triggered the prompt
-    // would silently drop its notification.
-    static BOOL authRequested = NO;
-    BOOL needsAuth = NO;
-    [g_present_lock lock];
-    needsAuth = !authRequested;
-    [g_present_lock unlock];
+    // Recorded for the Notifications applet whatever happens next. Muted, the
+    // write succeeds and nothing is shown.
+    AOKNotificationHistory *history = AOKNotificationHistory.shared;
+    AOKNotificationRecord *record = [history addRecordWithTitle:content.title body:content.body
+                                                          delay:delay fromGuest:YES];
+    if (history.muted) {
+        [history setOutcome:AOKNotificationOutcomeMuted forRecord:record];
+        return (ssize_t) size;
+    }
 
-    // The result is shared with the async completion handlers. It is an object,
+    // The result is shared with the async completion handler. It is an object,
     // not a stack BOOL, so that after a timeout (this function returns, the
-    // handlers still run later) they mutate live storage rather than a dangling
+    // handler still runs later) it mutates live storage rather than a dangling
     // variable.
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
-
-    void (^postIfAuthorized)(BOOL) = ^(BOOL granted) {
-        if (!granted) {
-            result[@"posted"] = @NO;
-            dispatch_semaphore_signal(done);
-            return;
-        }
-        [center addNotificationRequest:request
-                 withCompletionHandler:^(NSError *requestError) {
-            result[@"posted"] = @(requestError == nil);
-            dispatch_semaphore_signal(done);
-        }];
-    };
-
-    if (needsAuth) {
-        [g_present_lock lock];
-        authRequested = YES;
-        [g_present_lock unlock];
-        // Both requestAuthorization and addNotificationRequest must run on the
-        // main thread; a guest write arrives on whichever task thread made the
-        // syscall.
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound | UNAuthorizationOptionBadge)
-                                  completionHandler:^(BOOL granted, NSError *authError) {
-                postIfAuthorized(granted);
-            }];
-        });
-    } else {
-        // Already asked before; read the current status and post if authorized.
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-                postIfAuthorized(settings.authorizationStatus == UNAuthorizationStatusAuthorized);
-            }];
-        });
-    }
+    notification_deliver(request, record, ^(BOOL posted) {
+        result[@"posted"] = @(posted);
+        dispatch_semaphore_signal(done);
+    });
 
     dispatch_time_t deadline =
         dispatch_time(DISPATCH_TIME_NOW, (int64_t) NOTIFICATION_POST_TIMEOUT_SEC * NSEC_PER_SEC);

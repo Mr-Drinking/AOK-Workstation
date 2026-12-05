@@ -38,6 +38,10 @@ struct tty *ISHOpenTerminalForRestoredSession(void);
 // layout recorded nothing and every window fell back to queue order -- which
 // is two terminals coming back with each other's shells.
 @property (readonly) int guestSessionId;
+// The tty's foreground process group (a global pid), or 0 when it has none or
+// the tty is gone. Differs from guestSessionId while a job-control shell runs
+// a command in the foreground.
+@property (readonly) int guestForegroundProcessGroup;
 // What this terminal has printed -- screen plus scrollback -- as plain text.
 //
 // Asynchronous because it crosses into the web view. The completion runs on the

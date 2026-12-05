@@ -246,6 +246,17 @@ term.scrollPort_.screen_.addEventListener('blur', (e) => {
 // could give the terminal keyboard focus back (#579). A collapsed range is only a caret, so it
 // does not count as a selection either.
 const screenDocument = term.scrollPort_.getDocument();
+// When a program turns on mouse reporting, hterm's mousedown handler calls collapseToEnd() on this
+// document's selection before it reports the press. With no range at all, which is usual while
+// the keyboard is up, WebKit throws InvalidStateError there, the handler stops, and the program
+// is only told about the release, so a program that acts on the press misses the tap. Collapsing
+// an empty selection has nothing to do, so do nothing.
+const selectionPrototype = screenDocument.defaultView.Selection.prototype;
+const collapseToEnd = selectionPrototype.collapseToEnd;
+selectionPrototype.collapseToEnd = function() {
+    if (this.rangeCount > 0)
+        collapseToEnd.call(this);
+};
 function liveSelection() {
     const selection = screenDocument.getSelection();
     if (selection == null || selection.rangeCount == 0 || selection.isCollapsed)

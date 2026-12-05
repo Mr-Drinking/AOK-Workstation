@@ -528,6 +528,12 @@ static bool keysym_key(uint32_t sym, uint32_t *code, bool *shift) {
         return true;
     }
     switch (sym) {
+        // A control character, as a client that sends what was typed sends
+        // Tab or Return: the key it is.
+        case 0x08: case 0x7f: *code = 14; return true;  // BackSpace
+        case 0x09: *code = 15; return true;             // Tab
+        case 0x0a: case 0x0d: *code = 28; return true;  // Return
+        case 0x1b: *code = 1; return true;              // Escape
         case 0xffc8: *code = 87; return true;   // F11
         case 0xffc9: *code = 88; return true;   // F12
         case 0xff08: *code = 14; return true;   // BackSpace
@@ -708,6 +714,11 @@ static void key_event(struct wp *w, uint32_t keysym, bool down, bool option) {
         if ((w->mods_locked & MOD_LOCK) && ((sym >= 'a' && sym <= 'z') || (sym >= 'A' && sym <= 'Z')))
             shift = !shift;
     } else {
+        // A control character never gets a spare key. Its keysym is written
+        // into the keymap as a number, and xkb reads a number below 10 as the
+        // digit keysym: Tab sent as 0x09 typed a 9.
+        if (keysym < 0x20 || (keysym >= 0x7f && keysym < 0xa0))
+            return;
         code = spare_key(w, keysym);
         if (code == 0)
             return;

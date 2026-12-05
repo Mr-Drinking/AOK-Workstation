@@ -162,6 +162,7 @@ static const struct virtgpu_present_ops display_direct_ops = {
     BOOL _hasCursor;    // the RFB server gave a cursor shape to overlay
     BOOL _textureStale; // _texture missed updates while direct frames showed
     NSMutableArray<UIKeyCommand *> *_Nullable _keyCommands;
+    OptionMapping _keyCommandsOptionMapping; // what _keyCommands was built for
     // Hardware keys held down, by HID usage, with the keysym each went down
     // as: its release sends the same keysym whatever the modifiers are by then.
     NSMutableDictionary<NSNumber *, NSNumber *> *_Nullable _heldKeys;
@@ -1016,11 +1017,44 @@ static CGFloat DisplayTouchpadGain(CGFloat pointsPerSecond) {
         if (CFStringIsSurrogateHighCharacter(ch) && i + 1 < text.length &&
                 CFStringIsSurrogateLowCharacter([text characterAtIndex:i + 1]))
             cp = (uint32_t) CFStringGetLongCharacterForSurrogatePair(ch, [text characterAtIndex:++i]);
-        uint32_t keysym = cp == '\n' ? 0xFF0D /* Return */ : cp <= 0xFF ? cp : 0x01000000u + cp;
+        // A control character is no keysym: it goes as its key. Sent as one,
+        // "\t" was keysym 0x09, which the presenter lent a spare key written
+        // [ 0x9 ], and xkb reads a bare 0-9 as the digit: on the Mac, where
+        // Tab arrives here as "\t", every Tab typed a 9 (2026-12-05).
+        if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0)) {
+            [self sendControlCharacter:cp];
+            continue;
+        }
+        uint32_t keysym = cp <= 0xFF ? cp : 0x01000000u + cp;
         [_rfbClient sendKeyEvent:keysym down:YES];
         [_rfbClient sendKeyEvent:keysym down:NO];
     }
     [self releaseLatchedAccessoryModifiers];
+}
+
+// Return, Tab, Esc and Backspace as their keys; Control-A to Control-Z as
+// Control and the letter; any other control character is dropped.
+- (void)sendControlCharacter:(uint32_t)cp {
+    uint32_t keysym = 0;
+    switch (cp) {
+        case '\n': case '\r': keysym = 0xFF0D; break; // Return
+        case '\t': keysym = 0xFF09; break;            // Tab
+        case 0x1B: keysym = 0xFF1B; break;            // Escape
+        case 0x08: case 0x7F: keysym = 0xFF08; break; // BackSpace
+    }
+    if (keysym != 0) {
+        [_rfbClient sendKeyEvent:keysym down:YES];
+        [_rfbClient sendKeyEvent:keysym down:NO];
+        return;
+    }
+    if (cp >= 0x01 && cp <= 0x1A) {
+        static const uint32_t keysymControlL = 0xFFE3;
+        uint32_t letter = 'a' + cp - 1;
+        [_rfbClient sendKeyEvent:keysymControlL down:YES];
+        [_rfbClient sendKeyEvent:letter down:YES];
+        [_rfbClient sendKeyEvent:letter down:NO];
+        [_rfbClient sendKeyEvent:keysymControlL down:NO];
+    }
 }
 
 - (void)deleteBackward {
@@ -1187,18 +1221,35 @@ static uint32_t DisplayRFBKeysymForKey(UIKey *key, BOOL *option) {
     return [super resignFirstResponder];
 }
 
+// The Mac ("Designed for iPad") does not bring a hardware key here through
+// -pressesBegan:. Measured 2026-12-05 on a MacBook Air, in Workspace and full
+// screen alike: Tab arrived at -insertText: as "\t", the arrows arrived
+// nowhere, and letters came through -insertText:. Key commands do arrive
+// there, as the terminal's do, so on the Mac the keys -insertText: cannot say
+// go by key command, as every key did before f7e61956d. A key command sends
+// the press and its release at once, so a game on the Mac sees no held arrow;
+// the iPad keeps -pressesBegan: and its held keys.
+static BOOL DisplayRFBKeysNeedKeyCommands(void) {
+    NSProcessInfo *info = NSProcessInfo.processInfo;
+    return info.isiOSAppOnMac || info.isMacCatalystApp;
+}
+
 - (nullable NSArray<UIKeyCommand *> *)keyCommands {
-    if (_keyCommands != nil)
+    OptionMapping optionMapping = UserPreferences.shared.optionMapping;
+    if (_keyCommands != nil && _keyCommandsOptionMapping == optionMapping)
         return _keyCommands;
     _keyCommands = [NSMutableArray new];
+    _keyCommandsOptionMapping = optionMapping;
+    if (DisplayRFBKeysNeedKeyCommands())
+        [self addMacKeyCommands];
     // Cmd+= / Cmd++ / Cmd+- / Cmd+0: the Apple-conventional zoom chords.
     // Terminal apps in the guest only understand the Ctrl forms (foot's
     // font-increase/decrease/reset are Control+equal/plus/minus/0), so these
     // wrap the key in a guest Ctrl press. Deliberately NOT extended to
     // Cmd+<letter>: translating Cmd+C into guest Ctrl+C would turn a reflexive
-    // "copy" into SIGINT. Every other key reaches the guest through
-    // -pressesBegan: as it is pressed and released; a key command here would
-    // take its press first.
+    // "copy" into SIGINT. On the iPad every other key reaches the guest
+    // through -pressesBegan: as it is pressed and released; a key command here
+    // would take its press first.
     static const char *commandZoomKeys = "=+-0";
     for (size_t i = 0; commandZoomKeys[i] != '\0'; i++) {
         NSString *key = [NSString stringWithFormat:@"%c", commandZoomKeys[i]];
@@ -1210,6 +1261,120 @@ static uint32_t DisplayRFBKeysymForKey(UIKey *key, BOOL *option) {
         [_keyCommands addObject:zoomCommand];
     }
     return _keyCommands;
+}
+
+// The Mac's key commands: each sends its key, with Control, Option (as Alt)
+// and Shift held as the command says, as one press and release.
+- (void)addMacKeyCommands {
+    static const UIKeyModifierFlags mixes[] = {
+        0, UIKeyModifierShift, UIKeyModifierControl, UIKeyModifierAlternate,
+        UIKeyModifierShift | UIKeyModifierControl, UIKeyModifierShift | UIKeyModifierAlternate,
+        UIKeyModifierControl | UIKeyModifierAlternate,
+        UIKeyModifierShift | UIKeyModifierControl | UIKeyModifierAlternate,
+    };
+    // Keys with no character, under every mix of Shift, Control and Option:
+    // word moves and selection in programs, and the desktop's Ctrl+Alt+Left/
+    // Right (switch desktops). Not Control+Tab or Control+Shift+Tab, which
+    // cycle Workspace's windows; Cmd chords stay with Workspace too.
+    NSArray<NSArray *> *specials = @[
+        @[UIKeyInputUpArrow, @0xFF52], @[UIKeyInputDownArrow, @0xFF54],
+        @[UIKeyInputLeftArrow, @0xFF51], @[UIKeyInputRightArrow, @0xFF53],
+        @[UIKeyInputHome, @0xFF50], @[UIKeyInputEnd, @0xFF57],
+        @[UIKeyInputPageUp, @0xFF55], @[UIKeyInputPageDown, @0xFF56],
+        @[UIKeyInputEscape, @0xFF1B], @[@"\t", @0xFF09],
+        @[UIKeyInputF1, @0xFFBE], @[UIKeyInputF2, @0xFFBF], @[UIKeyInputF3, @0xFFC0],
+        @[UIKeyInputF4, @0xFFC1], @[UIKeyInputF5, @0xFFC2], @[UIKeyInputF6, @0xFFC3],
+        @[UIKeyInputF7, @0xFFC4], @[UIKeyInputF8, @0xFFC5], @[UIKeyInputF9, @0xFFC6],
+        @[UIKeyInputF10, @0xFFC7], @[UIKeyInputF11, @0xFFC8], @[UIKeyInputF12, @0xFFC9],
+    ];
+    for (NSArray *special in specials) {
+        for (size_t i = 0; i < sizeof(mixes) / sizeof(mixes[0]); i++) {
+            if ([special[0] isEqualToString:@"\t"] && (mixes[i] & UIKeyModifierControl))
+                continue;
+            [self addMacKeyWithInput:special[0] keysym:[special[1] unsignedIntValue] modifierFlags:mixes[i]];
+        }
+    }
+    // Control with a character: -insertText: never sees these. With Shift
+    // too for letters, foot's copy and paste (Control+Shift+C and V).
+    static const char *controlKeys = "abcdefghijklmnopqrstuvwxyz0123456789-=[]\\;',./`+_ ";
+    for (size_t i = 0; controlKeys[i] != '\0'; i++) {
+        char ch = controlKeys[i];
+        NSString *input = [NSString stringWithFormat:@"%c", ch];
+        [self addMacKeyWithInput:input keysym:(uint32_t) ch modifierFlags:UIKeyModifierControl];
+        if (ch >= 'a' && ch <= 'z')
+            [self addMacKeyWithInput:input keysym:(uint32_t) ch
+                       modifierFlags:UIKeyModifierControl | UIKeyModifierShift];
+    }
+    // Control+Option: the desktop's Ctrl+Alt+1-4 (go to that desktop) and
+    // whatever programs bind there.
+    static const char *controlOptionKeys = "abcdefghijklmnopqrstuvwxyz0123456789";
+    for (size_t i = 0; controlOptionKeys[i] != '\0'; i++)
+        [self addMacKeyWithInput:[NSString stringWithFormat:@"%c", controlOptionKeys[i]]
+                          keysym:(uint32_t) controlOptionKeys[i]
+                   modifierFlags:UIKeyModifierControl | UIKeyModifierAlternate];
+    // Option alone types its layer through -insertText: ({ [ @ on many
+    // keyboards), unless Option is set to be Meta, as the iPad's keys do.
+    if (_keyCommandsOptionMapping == OptionMapEsc) {
+        static const char *metaKeys = "abcdefghijklmnopqrstuvwxyz0123456789-=[]\\;',./`";
+        for (size_t i = 0; metaKeys[i] != '\0'; i++) {
+            char ch = metaKeys[i];
+            NSString *input = [NSString stringWithFormat:@"%c", ch];
+            [self addMacKeyWithInput:input keysym:(uint32_t) ch modifierFlags:UIKeyModifierAlternate];
+            if (ch >= 'a' && ch <= 'z')
+                [self addMacKeyWithInput:input keysym:(uint32_t) ch
+                           modifierFlags:UIKeyModifierAlternate | UIKeyModifierShift];
+        }
+    }
+    // Option+Return, the window manager's new-terminal binding.
+    [self addMacKeyWithInput:@"\r" keysym:0xFF0D modifierFlags:UIKeyModifierAlternate];
+}
+
+- (void)addMacKeyWithInput:(NSString *)input keysym:(uint32_t)keysym modifierFlags:(UIKeyModifierFlags)flags {
+    UIKeyCommand *command = [UIKeyCommand commandWithTitle:@""
+                                                      image:nil
+                                                     action:@selector(handleMacKeyCommand:)
+                                                      input:input
+                                              modifierFlags:flags
+                                               propertyList:@(keysym)];
+    if (@available(iOS 15, *))
+        command.wantsPriorityOverSystemBehavior = YES;
+    [_keyCommands addObject:command];
+}
+
+- (void)handleMacKeyCommand:(UIKeyCommand *)command {
+    NSNumber *keysymNumber = command.propertyList;
+    if (![keysymNumber isKindOfClass:NSNumber.class] || _rfbClient == nil)
+        return;
+    UIKeyModifierFlags flags = command.modifierFlags;
+    uint32_t keysym = keysymNumber.unsignedIntValue;
+    // A key alone takes a modifier latched on the bar, as a typed one does; a
+    // chord lets it go first, so the chord's own does not stack on it.
+    if (flags == 0) {
+        [_rfbClient sendKeyEvent:keysym down:YES];
+        [_rfbClient sendKeyEvent:keysym down:NO];
+        [self releaseLatchedAccessoryModifiers];
+        return;
+    }
+    [self releaseLatchedAccessoryModifiers];
+    // A letter under Shift goes as the uppercase keysym: the compositor presses
+    // a key at the level that makes the keysym it is sent, and a lowercase one
+    // lifted Shift (see DisplayRFBKeysymForKey).
+    if ((flags & UIKeyModifierShift) && keysym >= 'a' && keysym <= 'z')
+        keysym -= 'a' - 'A';
+    uint32_t modifiers[3];
+    int count = 0;
+    if (flags & UIKeyModifierControl)
+        modifiers[count++] = 0xFFE3; // Control_L
+    if (flags & UIKeyModifierAlternate)
+        modifiers[count++] = 0xFFE9; // Alt_L
+    if (flags & UIKeyModifierShift)
+        modifiers[count++] = 0xFFE1; // Shift_L
+    for (int i = 0; i < count; i++)
+        [_rfbClient sendKeyEvent:modifiers[i] down:YES];
+    [_rfbClient sendKeyEvent:keysym down:YES];
+    [_rfbClient sendKeyEvent:keysym down:NO];
+    for (int i = count - 1; i >= 0; i--)
+        [_rfbClient sendKeyEvent:modifiers[i] down:NO];
 }
 
 - (void)handleZoomKeyCommand:(UIKeyCommand *)command {

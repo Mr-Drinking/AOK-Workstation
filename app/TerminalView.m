@@ -1321,6 +1321,17 @@ static const char *viRepeatKeys = "hjkl";
         }];
         return [commands filteredArrayUsingPredicate:chords];
     }
+    // Ctrl+Option+Left and Right switch Desktops in the Workspace
+    // (WorkspaceViewController -keyCommands), and as first responder the
+    // terminal would take them first. In the Workspace they are left to it;
+    // only a terminal outside one sends them to the guest.
+    if ([self targetForAction:NSSelectorFromString(@"hotkeyCtrlOptNextDesktop:") withSender:nil] != nil) {
+        NSPredicate *notDesktopSwitch = [NSPredicate predicateWithBlock:^BOOL(UIKeyCommand *command, NSDictionary *bindings) {
+            return command.modifierFlags != (UIKeyModifierControl | UIKeyModifierAlternate) ||
+                !([command.input isEqualToString:UIKeyInputLeftArrow] || [command.input isEqualToString:UIKeyInputRightArrow]);
+        }];
+        return [commands filteredArrayUsingPredicate:notDesktopSwitch];
+    }
     return commands;
 }
 
@@ -1331,14 +1342,10 @@ static const char *viRepeatKeys = "hjkl";
     [self addKeys:controlKeys withModifiers:UIKeyModifierControl];
 
     if (@available(iOS 13.4, *)) {
-        [self addFunctionKey:UIKeyInputUpArrow withName:@"Up" withNormalEscapeSequence:@"\x1b[A" withShiftEscapeSequence:@"\x1b[1;2A" withControlEscapeSequence:@"\x1b[1;5A" withAltEscapeSequence:@"\x1b[1;3A"];
-        [self addFunctionKey:UIKeyInputDownArrow withName:@"Down" withNormalEscapeSequence:@"\x1b[B" withShiftEscapeSequence:@"\x1b[1;2B" withControlEscapeSequence:@"\x1b[1;5B" withAltEscapeSequence:@"\x1b[1;3B"];
-        [self addFunctionKey:UIKeyInputRightArrow withName:@"Right" withNormalEscapeSequence:@"\x1b[C" withShiftEscapeSequence:@"\x1b[1;2C" withControlEscapeSequence:@"\x1b[1;5C" withAltEscapeSequence:@"\x1b[1;3C"];
-        [self addFunctionKey:UIKeyInputLeftArrow withName:@"Left" withNormalEscapeSequence:@"\x1b[D" withShiftEscapeSequence:@"\x1b[1;2D" withControlEscapeSequence:@"\x1b[1;5D" withAltEscapeSequence:@"\x1b[1;3D"];
+        [self addNavigationAndFunctionKeys];
         [self addFunctionKey:@"\t" withName:@"Tab" withNormalEscapeSequence:@"\t" withShiftEscapeSequence:@"\x1b[Z" withControlEscapeSequence:NULL withAltEscapeSequence:@"\x1b\t"];
 
         [self addFunctionKey:UIKeyInputEscape withName:@"Esc" withNormalEscapeSequence:@"\x1b" withShiftEscapeSequence:NULL withControlEscapeSequence:NULL withAltEscapeSequence:NULL];
-        // Navigation keys
 
         /*
          * Now UIKey equivalent for Ins/help keys presumably because Apple Keyboards don't have Ins key :-(  Have to handle these in pressesbegan
@@ -1348,25 +1355,6 @@ static const char *viRepeatKeys = "hjkl";
         //if (@available(iOS 15.0, *)) {
         //    [self addFunctionKey:UIKeyInputDelete withName:@"Del" withNormalEscapeSequence:@"\x1b[3~" withShiftEscapeSequence:@"\x1b[3;2~" withControlEscapeSequence:@"\x1b[3;5~"];
        // } // This breaks the Del key.
-        [self addFunctionKey:UIKeyInputPageUp withName:@"PgUp" withNormalEscapeSequence:@"\x1b[5~" withShiftEscapeSequence:@"\x1b[5;2~" withControlEscapeSequence:@"\x1b[5;5~" withAltEscapeSequence:@"\x1b[5;3~"];
-        [self addFunctionKey:UIKeyInputPageDown withName:@"PgDn" withNormalEscapeSequence:@"\x1b[6~" withShiftEscapeSequence:@"\x1b[6;2~" withControlEscapeSequence:@"\x1b[6;5~" withAltEscapeSequence:@"\x1b[6;3~"];
-        [self addFunctionKey:UIKeyInputHome withName:@"Home" withNormalEscapeSequence:@"\x1bOH" withShiftEscapeSequence:@"\x1b[1;2H" withControlEscapeSequence:@"\x1b[1;5H" withAltEscapeSequence:@"\x1b[1;3H"];
-        [self addFunctionKey:UIKeyInputEnd withName:@"End" withNormalEscapeSequence:@"\x1bOF" withShiftEscapeSequence:@"\x1b[1;2F" withControlEscapeSequence:@"\x1b[1;5F" withAltEscapeSequence:@"\x1b[1;3F"];
-        // Function keys
-        [self addFunctionKey:UIKeyInputF1 withName:@"F1" withNormalEscapeSequence:@"\x1bOP" withShiftEscapeSequence:@"\x1b[1;2P" withControlEscapeSequence:@"\x1b[1;5P" withAltEscapeSequence:@"\x1bO3P"];
-        [self addFunctionKey:UIKeyInputF2 withName:@"F2" withNormalEscapeSequence:@"\x1bOQ" withShiftEscapeSequence:@"\x1b[1;2Q" withControlEscapeSequence:@"\x1b[1;5Q" withAltEscapeSequence:@"\x1bO3Q"];
-        [self addFunctionKey:UIKeyInputF3 withName:@"F3" withNormalEscapeSequence:@"\x1bOR" withShiftEscapeSequence:@"\x1b[1;2R" withControlEscapeSequence:@"\x1b[1;5R" withAltEscapeSequence:@"\x1bO3R"];
-        [self addFunctionKey:UIKeyInputF4 withName:@"F4" withNormalEscapeSequence:@"\x1bOS" withShiftEscapeSequence:@"\x1b[1;2S" withControlEscapeSequence:@"\x1b[1;5S" withAltEscapeSequence:@"\x1bO3S"];
-        [self addFunctionKey:UIKeyInputF5 withName:@"F5" withNormalEscapeSequence:@"\x1b[15~" withShiftEscapeSequence:@"\x1b[15;2~" withControlEscapeSequence:@"\x1b[15;5~" withAltEscapeSequence:@"\x1b[15;3~"];
-        // Yes, @"\x1b[16~" is missing; it is meant to be
-        [self addFunctionKey:UIKeyInputF6 withName:@"F6" withNormalEscapeSequence:@"\x1b[17~" withShiftEscapeSequence:@"\x1b[17;2~" withControlEscapeSequence:@"\x1b[17;5~" withAltEscapeSequence:@"\x1b[17;3~"];
-        [self addFunctionKey:UIKeyInputF7 withName:@"F7" withNormalEscapeSequence:@"\x1b[18~" withShiftEscapeSequence:@"\x1b[18;2~" withControlEscapeSequence:@"\x1b[18;5~" withAltEscapeSequence:@"\x1b[18;3~"];
-        [self addFunctionKey:UIKeyInputF8 withName:@"F8" withNormalEscapeSequence:@"\x1b[19~" withShiftEscapeSequence:@"\x1b[19;2~" withControlEscapeSequence:@"\x1b[19;5~" withAltEscapeSequence:@"\x1b[19;3~"];
-        [self addFunctionKey:UIKeyInputF9 withName:@"F9" withNormalEscapeSequence:@"\x1b[20~" withShiftEscapeSequence:@"\x1b[20;2~" withControlEscapeSequence:@"\x1b[20;5~" withAltEscapeSequence:@"\x1b[20;3~"];
-        [self addFunctionKey:UIKeyInputF10 withName:@"F10" withNormalEscapeSequence:@"\x1b[21~" withShiftEscapeSequence:@"\x1b[21;2~" withControlEscapeSequence:@"\x1b[21;5~" withAltEscapeSequence:@"\x1b[21;3~"];
-        // Yes, @"\x1b[22~" is missing; it is meant to be
-        [self addFunctionKey:UIKeyInputF11 withName:@"F11" withNormalEscapeSequence:@"\x1b[23~" withShiftEscapeSequence:@"\x1b[23;2~" withControlEscapeSequence:@"\x1b[23;5~" withAltEscapeSequence:@"\x1b[23;3~"];
-        [self addFunctionKey:UIKeyInputF12 withName:@"F12" withNormalEscapeSequence:@"\x1b[24~" withShiftEscapeSequence:@"\x1b[24;2~" withControlEscapeSequence:@"\x1b[24;5~" withAltEscapeSequence:@"\x1b[24;3~"];
     } else {
         for (NSString *specialKey in @[UIKeyInputEscape, UIKeyInputUpArrow, UIKeyInputDownArrow,
                                    UIKeyInputLeftArrow, UIKeyInputRightArrow, @"\t"]) {
@@ -1436,20 +1424,88 @@ static const char *viRepeatKeys = "hjkl";
     [_keyCommands addObject:command];
 }
 
-- (void)addFunctionKey:(NSString *)keyName withName:(NSString *)keyTitle withNormalEscapeSequence:(NSString *)normalEscapeSequence withShiftEscapeSequence:(NSString *)shiftEscapeSequence withControlEscapeSequence:(NSString *)controlEscapeSequence withAltEscapeSequence:(NSString *)altEscapeSequence API_AVAILABLE(ios(13.4)) {
+// xterm's modifier parameter: 1, plus 1 for Shift, 2 for Alt and 4 for
+// Control, so 2 to 8 when any of them is down.
+static int xtermModifierParameter(UIKeyModifierFlags flags) {
+    int parameter = 1;
+    if (flags & UIKeyModifierShift)
+        parameter += 1;
+    if (flags & UIKeyModifierAlternate)
+        parameter += 2;
+    if (flags & UIKeyModifierControl)
+        parameter += 4;
+    return parameter;
+}
 
-    UIKeyCommand *command;
-
-    if ([keyName isEqualToString:UIKeyInputUpArrow] ||
-            [keyName isEqualToString:UIKeyInputDownArrow] ||
-            [keyName isEqualToString:UIKeyInputLeftArrow] ||
-            [keyName isEqualToString:UIKeyInputRightArrow]) {
-        command = [UIKeyCommand keyCommandWithInput:keyName
-                                      modifierFlags:0
-                                             action:@selector(handleKeyCommand:)];
-    } else {
-        command = [UIKeyCommand commandWithTitle: @"" image: nil action:@selector(handleKeyCommand:) input: keyName modifierFlags:0 propertyList:normalEscapeSequence];
+// The arrows, Home, End, Page Up and Down and F1-F12, under every combination
+// of Shift, Alt and Control, sent as xterm sends them: CSI 1;m X for the keys
+// whose sequence ends in a letter, CSI n;m ~ for the rest. Only one modifier at
+// a time used to be registered, so a chord such as Ctrl+Shift+Left never
+// reached the guest, and Alt+F1-F4 went out as ESC O 3 P, which no terminfo
+// entry knows (xterm-256color's kf49 is ESC [1;3P). After upstream iSH's #2811.
+//
+// Unmodified, the arrows have no fixed sequence: -dispatchKeyCommand: asks the
+// terminal, which follows the cursor-key mode (DECCKM). Home, End and F1-F4
+// keep their SS3 forms.
+- (void)addNavigationAndFunctionKeys API_AVAILABLE(ios(13.4)) {
+    static const UIKeyModifierFlags combinations[] = {
+        0,
+        UIKeyModifierShift,
+        UIKeyModifierAlternate,
+        UIKeyModifierControl,
+        UIKeyModifierShift | UIKeyModifierAlternate,
+        UIKeyModifierShift | UIKeyModifierControl,
+        UIKeyModifierAlternate | UIKeyModifierControl,
+        UIKeyModifierShift | UIKeyModifierAlternate | UIKeyModifierControl,
+    };
+    // Input, final letter, and the unmodified sequence ("" for the cursor-key mode's).
+    NSArray<NSArray<NSString *> *> *letterKeys = @[
+        @[UIKeyInputUpArrow, @"A", @""], @[UIKeyInputDownArrow, @"B", @""],
+        @[UIKeyInputRightArrow, @"C", @""], @[UIKeyInputLeftArrow, @"D", @""],
+        @[UIKeyInputHome, @"H", @"\x1bOH"], @[UIKeyInputEnd, @"F", @"\x1bOF"],
+        @[UIKeyInputF1, @"P", @"\x1bOP"], @[UIKeyInputF2, @"Q", @"\x1bOQ"],
+        @[UIKeyInputF3, @"R", @"\x1bOR"], @[UIKeyInputF4, @"S", @"\x1bOS"],
+    ];
+    // Input and the number before the tilde. 16 and 22 are skipped, as in xterm.
+    NSArray<NSArray *> *tildeKeys = @[
+        @[UIKeyInputPageUp, @5], @[UIKeyInputPageDown, @6],
+        @[UIKeyInputF5, @15], @[UIKeyInputF6, @17], @[UIKeyInputF7, @18], @[UIKeyInputF8, @19],
+        @[UIKeyInputF9, @20], @[UIKeyInputF10, @21], @[UIKeyInputF11, @23], @[UIKeyInputF12, @24],
+    ];
+    for (size_t i = 0; i < sizeof(combinations) / sizeof(combinations[0]); i++) {
+        UIKeyModifierFlags modifiers = combinations[i];
+        int parameter = xtermModifierParameter(modifiers);
+        for (NSArray<NSString *> *key in letterKeys) {
+            NSString *sequence;
+            if (modifiers == 0)
+                sequence = key[2].length > 0 ? key[2] : nil;
+            else
+                sequence = [NSString stringWithFormat:@"\x1b[1;%d%@", parameter, key[1]];
+            [self addKey:key[0] withModifiers:modifiers sequence:sequence];
+        }
+        for (NSArray *key in tildeKeys) {
+            int number = [key[1] intValue];
+            NSString *sequence = modifiers == 0 ?
+                [NSString stringWithFormat:@"\x1b[%d~", number] :
+                [NSString stringWithFormat:@"\x1b[%d;%d~", number, parameter];
+            [self addKey:key[0] withModifiers:modifiers sequence:sequence];
+        }
     }
+}
+
+- (void)addKey:(NSString *)key withModifiers:(UIKeyModifierFlags)modifiers sequence:(NSString *)sequence API_AVAILABLE(ios(13.4)) {
+    UIKeyCommand *command = [UIKeyCommand commandWithTitle:@"" image:nil action:@selector(handleKeyCommand:)
+                                                     input:key modifierFlags:modifiers propertyList:sequence];
+    if (@available(iOS 15, *)) {
+        command.wantsPriorityOverSystemBehavior = YES;
+    }
+    [_keyCommands addObject:command];
+}
+
+- (void)addFunctionKey:(NSString *)keyName withName:(NSString *)keyTitle withNormalEscapeSequence:(NSString *)normalEscapeSequence withShiftEscapeSequence:(NSString *)shiftEscapeSequence withControlEscapeSequence:(NSString *)controlEscapeSequence withAltEscapeSequence:(NSString *)altEscapeSequence API_AVAILABLE(ios(13.4)) {
+    // Tab and Esc. The arrows and the other navigation and function keys are
+    // -addNavigationAndFunctionKeys.
+    UIKeyCommand *command = [UIKeyCommand commandWithTitle: @"" image: nil action:@selector(handleKeyCommand:) input: keyName modifierFlags:0 propertyList:normalEscapeSequence];
     if (@available(iOS 15, *)) {
         command.wantsPriorityOverSystemBehavior = YES;
     }
@@ -1633,22 +1689,15 @@ static const NSTimeInterval kKeyRepeatInterval = 0.1;
             if ( modifier & UIKeyModifierAlphaShift) {
                 modifier &= ~UIKeyModifierAlphaShift;
             }
-            if ( key.keyCode == UIKeyboardHIDUsageKeyboardInsert || key.keyCode == UIKeyboardHIDUsageKeyboardHelp ) {
-                if ( modifier == 0) {
-                    [self insertRawText:@"\x1b[2~"];
-                    handled = true;
-                    break;
-                }
-                if ( modifier & UIKeyModifierShift )  {
-                    [self insertRawText:@"\x1b[2;2~"];
-                    handled = true;
-                    break;
-                }
-                if ( modifier & UIKeyModifierControl )  {
-                    [self insertRawText:@"\x1b[2;5~"];
-                    handled = true;
-                    break;
-                }
+            // Insert, under any mix of Shift, Alt and Control, as the other
+            // navigation keys are (-addNavigationAndFunctionKeys). Command
+            // stays the app's.
+            if ( (key.keyCode == UIKeyboardHIDUsageKeyboardInsert || key.keyCode == UIKeyboardHIDUsageKeyboardHelp) &&
+                    (modifier & UIKeyModifierCommand) == 0 ) {
+                int parameter = xtermModifierParameter(modifier);
+                [self insertRawText:parameter == 1 ? @"\x1b[2~" : [NSString stringWithFormat:@"\x1b[2;%d~", parameter]];
+                handled = true;
+                break;
             }
         }
     }

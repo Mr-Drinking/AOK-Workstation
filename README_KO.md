@@ -36,6 +36,8 @@ AOK VM, 자매 앱(완전한 가상 머신: QEMU 와 AOK gadget 엔진으로 만
 - **네임스페이스**(559, 실험적): user, mount, pid, network 네임스페이스. 그래서 `unshare`, bubblewrap, Codex CLI 의 명령 샌드박스(`codex sandbox`)가 시작되고 실제로 격리하며, systemd 의 `PrivateTmp=` 등도 실제로 동작합니다. 비공개 네트워크 네임스페이스는 자체 루프백과 `veth`/`dummy` 링크를 가지며, 호스트의 네트워크에는 절대 닿지 않습니다. `/AOK/docs/namespaces.md` 참고.
 - **Apple 단축어(Shortcuts) 액션** (iOS 16+): 앱을 열지 않고도 네이티브 zsh로 게스트에서 명령을 실행하고 그 출력을 단축어로 돌려주는 "Run Command" 액션과, Siri 문구가 지원되는 "Open AOK-Workstation" 대상들. `/AOK/docs/shortcuts.md` 참고.
 - **`/dev/url`**: 게스트가 URL을 써 넣으면 그 URL을 iOS가 열도록 넘겨주는 문자 장치. `shortcuts://` 링크도 되므로 게스트 스크립트가 단축어를 실행할 수 있습니다. `app/URLDevice.m` 참고.
+- **`/dev/notification`**: `{"title":"make","body":"done"}` 같은 JSON 객체를 써 넣으면 iOS가 알림으로 보여 주므로, 오래 걸리는 빌드나 cron 작업이 끝났을 때 알려 줄 수 있습니다. `/AOK/docs/notifications.md` 참고.
+- **소리**: `/dev/dsp`는 재생, `/dev/mic`는 마이크 녹음, ALSA의 `/dev/snd`는 둘 다 맡으므로 `aplay`, `arecord`와 ALSA 프로그램이 수정 없이 동작합니다. `/AOK/docs/audio.md` 참고.
 - **시뮬레이션 스왑**: 대부분 유휴 상태인 큰 작업 집합이 실제 메모리를 쓰지 않고도 존재할 수 있도록 하는 선택적 스왑 영역 — 기기의 플래시를 소모하므로 24시간 쓰기 예산, 스래싱 가드, 일시 중단 게이트가 함께 있습니다. 기본값은 꺼짐이며, iOS 설정 앱의 Workstation → Simulated Swap에서 켭니다(스위치와 크기를 모두 지정해야 하며 다음 실행 시 적용됩니다). 게스트는 `/proc/meminfo`, `free`, `vmstat`, `/proc/swaps` 및 실제 `/dev/aokswap0`을 통해 봅니다. `/AOK/docs/swap.md` 참고.
 - **`binfmt_misc`**: 리눅스와 동일하게 매직 넘버나 파일 확장자에 인터프리터를 등록하면 `execve`가 이를 따릅니다. `/AOK/docs/binfmt-misc.md` 참고.
 - 가속기: 자주 쓰이는 libc 루틴의 네이티브 대체(기본 켜짐), 그리고 선택적인 암호화 및 pixman 오프로드.

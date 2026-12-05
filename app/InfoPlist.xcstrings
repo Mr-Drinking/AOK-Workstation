@@ -287,6 +287,71 @@
         }
       }
     },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In AOK-Workstation laufende Programme dürfen über /dev/mic oder ALSA (arecord) mit dem Mikrofon aufnehmen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programs running in AOK-Workstation will be allowed to record from the microphone, through /dev/mic or ALSA (arecord)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los programas que se ejecutan en AOK-Workstation podrán grabar con el micrófono a través de /dev/mic o ALSA (arecord)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les programmes exécutés dans AOK-Workstation pourront enregistrer avec le micro via /dev/mic ou ALSA (arecord)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AOK-Workstation で実行されるプログラムが、/dev/mic または ALSA（arecord）を通じてマイクで録音できるようになります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AOK-Workstation에서 실행 중인 프로그램이 /dev/mic 또는 ALSA(arecord)를 통해 마이크로 녹음할 수 있게 됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programas executados no AOK-Workstation poderão gravar com o microfone por meio de /dev/mic ou do ALSA (arecord)."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Программы, запущенные в AOK-Workstation, смогут записывать звук с микрофона через /dev/mic или ALSA (arecord)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 AOK-Workstation 中运行的程序将可以通过 /dev/mic 或 ALSA（arecord）使用麦克风录音。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 AOK-Workstation 中執行的程式將可透過 /dev/mic 或 ALSA（arecord）使用麥克風錄音。"
+          }
+        }
+      }
+    },
     "NSPhotoLibraryAddUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {

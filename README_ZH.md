@@ -35,6 +35,8 @@ AOK VM，姊妹应用（完整的虚拟机：基于 QEMU 与 AOK gadget 引擎�
 - **命名空间**（559，实验性）：user、mount、pid 与 network 命名空间，因此 `unshare`、bubblewrap 以及 Codex CLI 的命令沙箱（`codex sandbox`）能够启动并真正起到隔离作用，systemd 的 `PrivateTmp=` 等设置也是真实生效的。私有网络命名空间有自己的回环接口和 `veth`/`dummy` 链路，并且永远不会接触到宿主的网络。参见 `/AOK/docs/namespaces.md`。
 - **Apple 快捷指令（Shortcuts）操作**（iOS 16+）：无需打开应用即可通过原生 zsh 在客户机中执行命令并把输出返回给快捷指令的 "Run Command" 操作，以及带有 Siri 短语的 "Open AOK-Workstation" 目标页面。参见 `/AOK/docs/shortcuts.md`。
 - **`/dev/url`**：一个字符设备，客户机往里写一个 URL，就把它交给 iOS 打开——包括 `shortcuts://` 链接，因此客户机脚本可以驱动一个快捷指令。参见 `app/URLDevice.m`。
+- **`/dev/notification`**：往里写一个 JSON 对象，例如 `{"title":"make","body":"done"}`，iOS 就把它显示为一条通知，这样耗时的编译或 cron 任务完成时可以告诉你。参见 `/AOK/docs/notifications.md`。
+- **声音**：`/dev/dsp` 播放，`/dev/mic` 从麦克风录音，ALSA 的 `/dev/snd` 两者兼顾，因此 `aplay`、`arecord` 和使用 ALSA 的程序无需修改即可运行。参见 `/AOK/docs/audio.md`。
 - **模拟交换空间**：可选的交换区，让大部分处于闲置状态的大型工作集无需占用真实内存即可存在——并带有 24 小时写入预算、抖动保护和挂起门控，因为它消耗的是设备的闪存。默认关闭；在 iOS“设置”App 中的 Workstation → Simulated Swap 里开启（需要同时打开开关并选择大小，下次启动时生效）。客户机通过 `/proc/meminfo`、`free`、`vmstat`、`/proc/swaps` 和真实的 `/dev/aokswap0` 看到它。参见 `/AOK/docs/swap.md`。
 - **`binfmt_misc`**：像在 Linux 上一样，为魔数或文件扩展名注册解释器，`execve` 会遵循它。参见 `/AOK/docs/binfmt-misc.md`。
 - 加速器：用原生代码替换热点 libc 例程（默认开启），以及可选的加密与 pixman 卸载。

@@ -253,9 +253,10 @@ accumulates every byte anything ever writes to it.
 A second family of nodes exists only in the app, and they are the sharpest
 expression of this chapter's design idea: an iOS capability exposed as a device
 node. `/dev/clipboard` reads and writes the system pasteboard. `/dev/location`
-answers with the device's position. `/dev/dsp` is the audio output (Chapter 32).
-And `/dev/url` opens a link — write to it and iOS acts as though the user had
-tapped one:
+answers with the device's position. `/dev/dsp` is the audio output and `/dev/mic`
+the microphone, with ALSA's `/dev/snd` over both (Chapter 32). `/dev/notification`
+posts a notification from a JSON object. And `/dev/url` opens a link — write to
+it and iOS acts as though the user had tapped one:
 
 ```sh
 echo https://example.com > /dev/url
@@ -268,7 +269,7 @@ the phone is reachable from a shell script. And the commit's own justification
 for the shape is the argument of Section 18.4 restated: a device rather than a
 command, because it "composes with redirection and pipes the way a shell expects,
 and needs no binary in the guest filesystem". The command-line build has no iOS
-to ask, so these four exist only in the app.
+to ask, so these exist only in the app.
 
 557 added the largest node of the family, and the one exception to that rule:
 `/dev/dri/renderD128` (`fs/virtgpu.c`), a virtio-gpu render node that stock Mesa

@@ -168,6 +168,7 @@ six of them were not linked from anywhere at all.
 | [namespaces.md](namespaces.md) | sandboxes inside the guest — `unshare`, bubblewrap, Codex CLI's command sandbox — and what a private network is here |
 | [files-app-integration.md](files-app-integration.md) | the File Provider extension, and how AOK-Workstation appears in the iOS Files app — and `mount -t ios`, a Files folder inside the guest |
 | [shortcuts.md](shortcuts.md) | driving AOK-Workstation from Apple's Shortcuts app |
+| [notifications.md](notifications.md) | `/dev/notification`: a notification from a script, such as when a build finishes |
 | [swap.md](swap.md) | the simulated swap area — turning it on, what it costs, and what it will not do |
 | [suspend.md](suspend.md) | suspend to disk — keeping the session across the app being killed |
 

@@ -17,6 +17,7 @@ Chapter 18 introduced the family; here is why it is a family.
 echo https://example.com > /dev/url
 cat /dev/location
 pbpaste < /dev/clipboard
+echo '{"title":"make","body":"done"}' > /dev/notification
 ```
 
 The commit that added `/dev/url` states the design rule directly:

@@ -112,9 +112,9 @@ fi
 # for the host, whose objects will not link into an iOS binary.
 #
 # The toolchain goes in $HOME/.cargo, installed by rustup's own installer,
-# because that is where meson looks: find_program('cargo', <cargo_home>/bin/cargo)
-# with -Dcargo_home=$HOME/.cargo, and xcodebuild's PATH has neither ~/.cargo/bin
-# nor a Homebrew keg in it.
+# because that is where meson looks first: find_program(<cargo_home>/bin/cargo,
+# 'cargo') with -Dcargo_home=$HOME/.cargo, ahead of any cargo on PATH (which
+# xcode-meson.sh extends with /opt/homebrew/bin).
 #
 # This used to go through Homebrew's rustup formula, and stopped working when
 # the formula changed under it. 1.29 no longer ships rustup-init -- it installs

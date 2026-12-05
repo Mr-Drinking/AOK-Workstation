@@ -304,7 +304,12 @@ endif
 #
 # required: false throughout -- a machine without a Rust toolchain builds
 # everything else exactly as before.
-cargo = find_program('cargo', join_paths(get_option('cargo_home'), 'bin', 'cargo'), required: false)
+#
+# rustup's cargo in cargo_home comes before PATH's. xcode-meson.sh puts
+# /opt/homebrew/bin on PATH, so with PATH first a Mac that also had Homebrew's
+# rust (MBP5) built the crate with that cargo, which cannot have the iOS std
+# ("could not compile aok_native"). Only rustup adds the iOS targets.
+cargo = find_program(join_paths(get_option('cargo_home'), 'bin', 'cargo'), 'cargo', required: false)
 llvm_objcopy = find_program('llvm-objcopy', '/opt/homebrew/opt/llvm/bin/llvm-objcopy',
                             '/usr/local/opt/llvm/bin/llvm-objcopy', required: false)
 have_rust_native = false

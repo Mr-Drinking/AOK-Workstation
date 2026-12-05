@@ -1392,7 +1392,7 @@ bool gen_start_arm64(guest_addr_t addr, struct gen_state *state) {
     state->pair_seen_words = 0;
     state->arm64_nsteps = 0;
     state->arm64_block_pass = false;
-    state->arm64_chain_prev = 0;
+    state->arm64_chain_count = 0;
 #ifdef ISH_JIT_ARM64_GUEST
     state->jitprof = jitprof_block_new(addr, JITPROF_ARM64);
     // Under ISH_JIT_PROFILE the pairs run a step at a time as always: the
@@ -20581,20 +20581,31 @@ static void arm64_pair_fuse(struct gen_state *state, unsigned from) {
 // rewrite what an earlier step put (only the x86 front ends shrink the stream),
 // so the recorded places hold until the block ends.
 //
-// Forwarding. A body may take one operand from the host register the body
-// before it left its result in (pairs.h's R_: x12 for what computes, x17 for
-// what loads), as the second of a pair does (frag.h's fuse2) -- whichever two
-// gadgets they are, since every body takes a forwarded operand the same way.
-// Whether it can is a property of the two steps' parameters (does this
-// operand read the slot the last one wrote?), so it is part of the key: a
-// table entry is a run of (gadget, choice), choice 0 none, 1 the first
-// operand, 2 the second (stitch.h's arm64_stitch_fw; in stitch.tab "+n",
-// "+m"). The profiles record the choice for every step (arm64_chain_note,
-// jitprof_note_chain). A body that does not forward is always correct, so an
-// entry without the choice is the fallback.
+// Forwarding. A body may take either of its first two operands from the
+// result of a body before it in the run, in a host register, instead of from
+// the operand's slot: from the body just before, the register that body left
+// it in (pairs.h's R_: x12 for what computes, x17 for what loads), as the
+// second of a pair does (frag.h's fuse2); from further back, a copy of it the
+// stitched gadget keeps in a register no body writes (tools/gen-stitch.py) --
+// whichever gadgets they are, since every body takes a forwarded operand the
+// same way. An operand can take the result of step i when step i is the last
+// before it to write the operand's slot, and leaves what it wrote in a
+// register. That is a property of the steps' parameters, so it is part of the
+// key: a table entry is a run of (gadget, shape), the shape how many steps
+// back each operand's result is, 0 none (stitch.h's arm64_stitch_shape; in
+// stitch.tab "+n<d>", "+m<d>"), counted inside the run. The profiles record
+// the shape of every step against the block (arm64_chain_note,
+// jitprof_note_shape). A body that does not forward is always correct, so an
+// entry without the shape is the fallback.
+// What a gadget writes in cpu_state besides NZCV (stitch.h's arm64_chain_info):
+// anything (or unknown), no register, the slot its first parameter names, the
+// two slots packed in its first (ldp), those and its second's (ldp with
+// write-back), its second's (stp with write-back).
+enum { ARM64_WR_ANY, ARM64_WR_NONE, ARM64_WR_P1, ARM64_WR_LDP, ARM64_WR_LDP_WB, ARM64_WR_P2 };
 struct arm64_chain_info {
     void (*gadget)(void);
     uint8_t r, k;  // R_ (0: no result in a register), K_
+    uint8_t wr;    // ARM64_WR_*
     struct { uint8_t index, kind; } op[2]; // OPS_
 };
 #include "jit/guest-arm64/stitch.h"
@@ -20628,39 +20639,89 @@ static const struct arm64_chain_info *arm64_chain_find(unsigned long gadget) {
             return c;
     }
 }
-// Can the step whose gadget is cur and whose parameters are params take an
-// operand from the step before it (gadget prev, which wrote the slot
-// prev_dest)? 0 no, 1 its first, 2 its second. The pairs' own test
-// (jit_pair_forwards), for any two gadgets. Call arm64_chain_init first.
-static int arm64_chain_fw(unsigned long prev, unsigned long prev_dest, unsigned long cur, const unsigned long *params) {
-    if (arm64_chain_hash == NULL)
-        return 0;
-    const struct arm64_chain_info *a = arm64_chain_find(prev);
-    if (a == NULL || a->r == 0)
-        return 0;
-    const struct arm64_chain_info *b = arm64_chain_find(cur);
+// A step as the shapes of the steps after it see it: its gadget's entry
+// (NULL: not known, so it may write anything) and its first two parameters.
+// The last ARM64_SHAPE_MAX of a block's steps are kept in a ring.
+#define ARM64_SHAPE_MAX 15
+#define ARM64_RING 16
+struct arm64_chain_step {
+    const struct arm64_chain_info *info;
+    unsigned long p1, p2;
+};
+static inline struct arm64_chain_step arm64_chain_step_of(const unsigned long *code, unsigned pos, unsigned words) {
+    return (struct arm64_chain_step) {arm64_chain_find(code[pos]),
+        words > 1 ? code[pos + 1] : ~0ul, words > 2 ? code[pos + 2] : ~0ul};
+}
+static inline bool arm64_chain_writes(const struct arm64_chain_step *st, unsigned long slot) {
+    if (st->info == NULL)
+        return true;
+    switch (st->info->wr) {
+        case ARM64_WR_NONE: return false;
+        case ARM64_WR_P1: return st->p1 == slot;
+        case ARM64_WR_LDP: return (st->p1 & 0xffff) == slot || ((st->p1 >> 16) & 0xffff) == slot;
+        case ARM64_WR_LDP_WB:
+            return (st->p1 & 0xffff) == slot || ((st->p1 >> 16) & 0xffff) == slot || st->p2 == slot;
+        case ARM64_WR_P2: return st->p2 == slot;
+    }
+    return true;
+}
+// The shape of the step whose gadget's entry is b and whose parameters are
+// params: for its first operand (bits 0-3) and its second (4-7), how many
+// steps back the one whose result it reads is, when that step is the last to
+// write the operand's slot and leaves what it wrote in a host register (R_);
+// 0 otherwise. ring holds the steps before it, `count` of them, the last at
+// ring[(count - 1) % ARM64_RING]. Call arm64_chain_init first.
+static unsigned arm64_chain_shape(const struct arm64_chain_step *ring, unsigned count,
+        const struct arm64_chain_info *b, const unsigned long *params) {
     if (b == NULL)
         return 0;
     unsigned long reg_base = offsetof(struct cpu_state, arm64_regs);
-    for (unsigned k = 0; k < b->k && k < 2; k++)
-        if (jit_pair_op_slot(reg_base, b->op[k].kind, params[b->op[k].index]) == prev_dest)
-            return (int) k + 1;
-    return 0;
+    unsigned shape = 0;
+    for (unsigned k = 0; k < b->k && k < 2; k++) {
+        unsigned long slot = jit_pair_op_slot(reg_base, b->op[k].kind, params[b->op[k].index]);
+        if (slot == ~0ul)
+            continue;
+        for (unsigned d = 1; d <= count && d <= ARM64_SHAPE_MAX; d++) {
+            const struct arm64_chain_step *st = &ring[(count - d) % ARM64_RING];
+            if (!arm64_chain_writes(st, slot))
+                continue;
+            if (st->info != NULL && st->info->r != 0 && st->info->wr == ARM64_WR_P1)
+                shape |= d << (4 * k);
+            break;
+        }
+    }
+    return shape;
 }
-// ISH_JIT_PROFILE: note the choice for the step just made (from its first
-// word), against the step before it in the block.
+// The shape as a run that begins `depth` steps before the step sees it: what
+// comes from before the run is read from its slot.
+static inline unsigned arm64_shape_in_run(unsigned shape, unsigned depth) {
+    unsigned dn = shape & 15, dm = shape >> 4;
+    return (dn <= depth ? dn : 0) | (dm <= depth ? dm : 0) << 4;
+}
+// ISH_JIT_PROFILE: note the shape of the step just made (from its first
+// word), against the steps before it in the block -- and, as before shapes,
+// which operand could take the result of the step just before (1 the first,
+// 2 the second), for the tools that read only that.
+static __thread struct arm64_chain_step arm64_chain_ring[ARM64_RING];
 static void arm64_chain_note(struct gen_state *state, unsigned from) {
     if (state->size == from)
         return;
     pthread_once(&arm64_chain_once, arm64_chain_init);
+    if (arm64_chain_hash == NULL)
+        return;
     unsigned long *code = state->block->code;
-    if (state->arm64_chain_prev != 0) {
-        int fw = arm64_chain_fw(state->arm64_chain_prev, state->arm64_chain_dest, code[from], &code[from + 1]);
-        if (fw > 0)
-            jitprof_note_chain(state->jitprof, (unsigned) fw);
+    unsigned words = state->size - from;
+    struct arm64_chain_step st = arm64_chain_step_of(code, from, words);
+    unsigned shape = arm64_chain_shape(arm64_chain_ring, state->arm64_chain_count, st.info, &code[from + 1]);
+    if (shape != 0) {
+        jitprof_note_shape(state->jitprof, shape);
+        if ((shape & 15) == 1)
+            jitprof_note_chain(state->jitprof, 1);
+        else if ((shape >> 4) == 1)
+            jitprof_note_chain(state->jitprof, 2);
     }
-    state->arm64_chain_prev = code[from];
-    state->arm64_chain_dest = state->size > from + 1 ? code[from + 1] : ~0ul;
+    arm64_chain_ring[state->arm64_chain_count % ARM64_RING] = st;
+    state->arm64_chain_count++;
 }
 
 #define ARM64_MAX_STEPS 1100 // a block is at most a page: 1024 instructions
@@ -20668,6 +20729,7 @@ struct arm64_step {
     uint32_t pos;          // its gadget's word
     uint16_t words;        // its gadget and its parameters; 0: it put nothing
     uint8_t role;          // in the pass: ARM64_STEP_*
+    uint8_t shape;         // in the pass: arm64_chain_shape against the block
     unsigned long gadget;  // ARM64_STEP_HEAD: what its word becomes
 };
 enum { ARM64_STEP_AS_IS, ARM64_STEP_HEAD, ARM64_STEP_FOLLOWS };
@@ -20684,13 +20746,12 @@ static void arm64_note_step(struct gen_state *state, unsigned from) {
     state->arm64_nsteps = n + 1;
 }
 
-// The table as a trie over (gadget word | forwarding choice): node 0 is the
-// root, and a node's child for a key is found by hashing the two (a gadget is
-// at least 4-aligned, so the choice fits below it). arm64_st_entry[node]: the
-// entry a run ending there is, plus one (0: none). arm64_st_words[node]: the
-// words the step that reached it must take (stitch.h's arm64_stitch_words; 0:
-// any).
-struct arm64_st_slot { unsigned long gadget; uint32_t parent, child; };
+// The table as a trie over (gadget word, shape): node 0 is the root, and a
+// node's child for a key is found by hashing the three. arm64_st_entry[node]:
+// the entry a run ending there is, plus one (0: none). arm64_st_words[node]:
+// the words the step that reached it must take (stitch.h's
+// arm64_stitch_words; 0: any).
+struct arm64_st_slot { unsigned long gadget; uint32_t parent, child; uint8_t shape; };
 static struct arm64_st_slot *arm64_st_hash;
 static unsigned arm64_st_mask;
 static uint32_t *arm64_st_entry;
@@ -20700,16 +20761,17 @@ static pthread_once_t arm64_stitch_once = PTHREAD_ONCE_INIT;
 // and the steps they took in. Translation time, relaxed.
 static atomic_ullong arm64_stitch_blocks, arm64_stitch_pieces, arm64_stitch_steps;
 
-static inline unsigned arm64_st_slot(unsigned long gadget, uint32_t parent) {
-    uint64_t h = (uint64_t) gadget * 0x9e3779b97f4a7c15ull ^ (uint64_t) parent * 0xc2b2ae3d27d4eb4full;
+static inline unsigned arm64_st_slot(unsigned long gadget, uint32_t parent, unsigned shape) {
+    uint64_t h = (uint64_t) gadget * 0x9e3779b97f4a7c15ull ^
+        ((uint64_t) parent << 8 | shape) * 0xc2b2ae3d27d4eb4full;
     return (unsigned) (h >> 32) & arm64_st_mask;
 }
-static uint32_t arm64_st_child(uint32_t parent, unsigned long gadget) {
-    for (unsigned i = arm64_st_slot(gadget, parent);; i = (i + 1) & arm64_st_mask) {
+static uint32_t arm64_st_child(uint32_t parent, unsigned long gadget, unsigned shape) {
+    for (unsigned i = arm64_st_slot(gadget, parent, shape);; i = (i + 1) & arm64_st_mask) {
         const struct arm64_st_slot *sl = &arm64_st_hash[i];
         if (sl->child == 0)
             return 0;
-        if (sl->gadget == gadget && sl->parent == parent)
+        if (sl->gadget == gadget && sl->parent == parent && sl->shape == shape)
             return sl->child;
     }
 }
@@ -20727,15 +20789,6 @@ static void arm64_stitch_init(void) {
         free(words);
         return;
     }
-    for (unsigned e = 0; e < ARM64_STITCH_ELEMS; e++) {
-        if (((unsigned long) arm64_stitch_elem[e] & 3) != 0) {
-            // No room for the choice: no table.
-            free(hash);
-            free(entry);
-            free(words);
-            return;
-        }
-    }
     pthread_once(&arm64_chain_once, arm64_chain_init);
     arm64_st_hash = hash;
     arm64_st_mask = size - 1;
@@ -20744,14 +20797,15 @@ static void arm64_stitch_init(void) {
     for (unsigned e = 0; e < ARM64_STITCH_N; e++) {
         uint32_t node = 0;
         for (unsigned k = 0; k < arm64_stitch_len[e]; k++) {
-            unsigned long g = (unsigned long) arm64_stitch_elem[at + k] | arm64_stitch_fw[at + k];
-            uint32_t c = arm64_st_child(node, g);
+            unsigned long g = (unsigned long) arm64_stitch_elem[at + k];
+            unsigned shape = arm64_stitch_shape[at + k];
+            uint32_t c = arm64_st_child(node, g, shape);
             if (c == 0) {
                 c = ++nodes;
-                unsigned i = arm64_st_slot(g, node);
+                unsigned i = arm64_st_slot(g, node, shape);
                 while (hash[i].child != 0)
                     i = (i + 1) & arm64_st_mask;
-                hash[i] = (struct arm64_st_slot) {g, node, c};
+                hash[i] = (struct arm64_st_slot) {g, node, c, (uint8_t) shape};
                 words[c] = arm64_stitch_words[at + k];
             }
             node = c;
@@ -20779,7 +20833,17 @@ static void arm64_block_fuse(struct gen_state *state) {
 
     if (mask & JIT_FUSE_A64_STITCH) {
         pthread_once(&arm64_stitch_once, arm64_stitch_init);
-        bool forward = (mask & JIT_FUSE_A64_FWD) != 0;
+        bool forward = (mask & JIT_FUSE_A64_FWD) != 0 && arm64_chain_hash != NULL;
+        // Each step's shape against the block, once.
+        unsigned count = 0;
+        for (unsigned k = 0; k < n; k++) {
+            s[k].shape = 0;
+            if (!forward || s[k].words == 0 || arm64_st_entry == NULL)
+                continue;
+            struct arm64_chain_step st = arm64_chain_step_of(code, s[k].pos, s[k].words);
+            s[k].shape = (uint8_t) arm64_chain_shape(arm64_chain_ring, count, st.info, &code[s[k].pos + 1]);
+            arm64_chain_ring[count++ % ARM64_RING] = st;
+        }
         for (unsigned i = 0; arm64_st_entry != NULL && i < n;) {
             if (s[i].words == 0) {
                 i++;
@@ -20787,24 +20851,34 @@ static void arm64_block_fuse(struct gen_state *state) {
             }
             // The longest run from step i that the table has: each step after
             // the first with the forwarding its parameters allow if the table
-            // has that, else without.
+            // has that; else with part of it (any part is correct: what is
+            // not forwarded is read from its slot), the more the better, and
+            // from the step just before before from further back; else
+            // without.
             uint32_t node = 0, best = 0;
-            unsigned end = 0, elems = 0, prev = UINT_MAX;
+            unsigned end = 0, elems = 0;
             for (unsigned j = i; j < n; j++) {
                 if (s[j].words == 0)
                     continue;
                 unsigned long g = code[s[j].pos];
                 uint32_t c = 0;
-                if (prev != UINT_MAX && forward) {
-                    int fw = arm64_chain_fw(code[s[prev].pos], code[s[prev].pos + 1], g, &code[s[j].pos + 1]);
-                    if (fw > 0)
-                        c = arm64_st_child(node, g | (unsigned long) fw);
+                unsigned shape = arm64_shape_in_run(s[j].shape, elems);
+                if (shape != 0) {
+                    unsigned dn = shape & 15, dm = shape & 0xf0;
+                    unsigned near = (dn == 1 ? 1 : 0) | (dm == 1 << 4 ? 1 << 4 : 0);
+                    const unsigned tries[] = {shape, near, dn, dm, near & 15, near & 0xf0};
+                    for (unsigned t = 0; c == 0 && t < sizeof(tries) / sizeof(tries[0]); t++) {
+                        bool again = tries[t] == 0;
+                        for (unsigned u = 0; u < t && !again; u++)
+                            again = tries[u] == tries[t];
+                        if (!again)
+                            c = arm64_st_child(node, g, tries[t]);
+                    }
                 }
                 if (c == 0)
-                    c = arm64_st_child(node, g);
+                    c = arm64_st_child(node, g, 0);
                 if (c == 0)
                     break;
-                prev = j;
                 // A body falls through to the next with _ip at the next one's
                 // parameters: its step must be its gadget and NP_ parameters,
                 // nothing more.

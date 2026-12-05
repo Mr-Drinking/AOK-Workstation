@@ -16,7 +16,14 @@
 //     loads), into its first or its second operand, gets the same value as
 //     from the guest register -- and where the operand is another register,
 //     the same run without forwarding is used. The families no fused pair
-//     forwards to (madd, the multiplies long, mvn, a write-back pair) are here.
+//     forwards to (madd, the multiplies long, mvn, a write-back pair) are here;
+//   - forwarding from further back: a body that takes the result of a body
+//     two to eight before it, held in a register in between, gets the same
+//     value -- when a later body wrote the same register, that one's; when a
+//     pair load or a write-back wrote it, none (they leave nothing to
+//     forward); when more results are wanted than there are registers to hold
+//     them, the slot's; and when a body between took a slow path that calls
+//     out (a TLB miss, a page crossing) or faulted.
 //
 // The separator is `csel x9, x9, x9, eq`: a gadget with no body in frag.h, so
 // a run stops at it. (A nop puts nothing in the stream and keeps nothing
@@ -174,12 +181,14 @@ struct st { uint64_t a, b, c, nzcv, p, mem[6]; };
 #define VCASE(name) \
     CASEFN static void name##_run(void *s) { \
         __asm__ volatile(LOADS R_##name(I_RUN, T_ASM) STORES \
-                         :: "r"(s) : "x3", "x5", "x9", "x10", "x13", "x16", "x17", "v0", "cc", "memory"); \
+                         :: "r"(s) : VCLOBBERS); \
     } \
     CASEFN static void name##_split(void *s) { \
         __asm__ volatile(LOADS R_##name(I_SPLIT, T_ASM) STORES \
-                         :: "r"(s) : "x3", "x5", "x9", "x10", "x13", "x16", "x17", "v0", "cc", "memory"); \
+                         :: "r"(s) : VCLOBBERS); \
     }
+#define VCLOBBERS "x3", "x4", "x5", "x6", "x7", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", \
+    "v0", "cc", "memory"
 
 // 64-bit ALU, immediates and shifted registers
 #define R_alu64(I, T) I("add x13, x17, #5") I("sub x3, x13, x17") I("eor x13, x13, x3, lsl #3") \
@@ -257,22 +266,60 @@ struct st { uint64_t a, b, c, nzcv, p, mem[6]; };
 #define R_fwflags(I, T) I("ldr x13, [x5]") I("adc x3, x13, xzr") I("adds x13, x3, x17") I("adc x3, x13, x13") \
     I("sbcs x13, x3, x17") I("ldur w3, [x5, #-40]") I("cbz w3, 1f") TWO_WAYS(T)
 
+// from further back: a result read two to seven bodies on, into either
+// operand, while the bodies between make others
+#define R_fwdeep(I, T) I("add x13, x17, #5") I("add x3, x17, #7") I("eor x10, x13, x3") I("sub x16, x10, x13") \
+    I("add x13, x16, x3, lsl #2") I("mul x3, x13, x10") I("str x3, [x5, #8]") I("add x10, x10, #1") \
+    I("ldr x17, [x5, #8]") I("add x13, x17, x13") I("eor x3, x16, x10")
+// the last to write a register is the one read: a later add; a pair load, a
+// write-back pair's base and a write-back load's, which leave nothing to
+// forward, between a result and its reader (x5's value, an address, goes
+// into nothing but differences: the two versions' structs are apart)
+#define R_fwkill(I, T) I("add x13, x17, #1") I("add x13, x13, #2") I("add x3, x17, #3") I("sub x10, x13, x3") \
+    I("ldp x13, x16, [x5]") I("add x3, x10, x13") I("eor x13, x16, x3") I("add x10, x5, #0") \
+    I("add x5, x5, #16") I("stp x13, x3, [x5, #-16]!") I("sub x3, x5, x10") I("ldp x13, x16, [x5], #8") \
+    I("sub x10, x5, x10") I("add x3, x3, x10") I("add x13, x13, x3") I("sub x13, x13, x16")
+// loads' results (x17) read further on: 64 and 32 bits, a store's value
+#define R_fwdload(I, T) I("ldr x13, [x5]") I("add x3, x17, #1") I("eor x10, x3, x13") I("str x13, [x5, #16]") \
+    I("ldr x3, [x5, #8]") I("add x13, x13, x3") I("ldr w16, [x5, #20]") I("add x3, x10, x16") \
+    I("sub x13, x13, x16, lsl #2")
+// more results wanted at once than there are registers to hold them
+#define R_fwmany(I, T) I("add x4, x17, #1") I("add x6, x17, #2") I("add x7, x17, #3") I("add x11, x17, #4") \
+    I("add x12, x17, #5") I("add x14, x17, #6") I("add x15, x17, #7") I("add x10, x17, #8") \
+    I("add x3, x4, x6") I("add x13, x7, x11") I("add x3, x3, x12") I("add x13, x13, x14") \
+    I("add x3, x3, x15") I("add x13, x13, x10")
+// into the last body: a branch on a register, a compare and branch
+#define R_fwdcb(I, T) I("add x13, x17, #1") I("and x3, x17, #1") I("add x10, x13, #2") I("cbz x3, 1f") TWO_WAYS(T)
+#define R_fwdcmp(I, T) I("add x13, x17, #9") I("eor x3, x17, #3") I("add x10, x17, #1") I("cmp x13, x3") \
+    I("b.hi 1f") TWO_WAYS(T)
+// results held while a body between calls out: the first touch of a page no
+// one has touched (a TLB miss), a store to it, and a load across into the
+// next (fresh_pages: mem[5] is their address, zeroed before the run)
+#define R_fwmiss(I, T) T("ldr x16, [x5, #40]\n" SEP "str xzr, [x5, #40]\n" SEP "add x9, x16, #4092\n" SEP) \
+    I("add x13, x17, #5") I("add x3, x17, #7") I("ldr x10, [x16]") I("add x13, x13, x3") \
+    I("str x13, [x16, #8]") I("eor x3, x3, x13") I("ldr x10, [x9]") I("add x13, x13, x3") I("add x3, x3, x10")
+
 VCASE(alu64) VCASE(alu32) VCASE(ext) VCASE(flags) VCASE(mul) VCASE(const) VCASE(ldst) VCASE(ldx)
 VCASE(pair) VCASE(long) VCASE(cbz) VCASE(cbnzw) VCASE(tbnz) VCASE(cmpi) VCASE(cmpr32) VCASE(bcond)
 VCASE(b) VCASE(call) VCASE(br) VCASE(fwshape) VCASE(fwload) VCASE(fwstore) VCASE(fwmul) VCASE(fwflags)
+VCASE(fwdeep) VCASE(fwkill) VCASE(fwdload) VCASE(fwmany) VCASE(fwdcb) VCASE(fwdcmp) VCASE(fwmiss)
 
 static const struct {
     const char *name;
     void (*run)(void *), (*split)(void *);
     unsigned runs;  // the stitched runs its function holds
     unsigned steps; // the steps in them: its instructions, less a compare a branch takes in
+    int fresh;      // mem[5] is two pages no one has touched (R_fwmiss)
 } vcases[] = {
-#define V(n, r, folded) {#n, n##_run, n##_split, r, (0 R_##n(I_COUNT, T_COUNT)) - folded},
+#define V(n, r, folded) {#n, n##_run, n##_split, r, (0 R_##n(I_COUNT, T_COUNT)) - folded, 0},
+#define VF(n, r, folded) {#n, n##_run, n##_split, r, (0 R_##n(I_COUNT, T_COUNT)) - folded, 1},
     V(alu64, 1, 0) V(alu32, 1, 0) V(ext, 1, 0) V(flags, 1, 0) V(mul, 1, 0) V(const, 1, 0) V(ldst, 1, 0)
     V(ldx, 1, 0) V(pair, 1, 0) V(long, 1, 0) V(cbz, 1, 0) V(cbnzw, 1, 0) V(tbnz, 1, 0) V(cmpi, 1, 1)
     V(cmpr32, 1, 1) V(bcond, 1, 0) V(b, 1, 0) V(call, 2, 0) V(br, 1, 0) V(fwshape, 5, 0)
-    V(fwload, 1, 0) V(fwstore, 1, 0) V(fwmul, 1, 0) V(fwflags, 1, 0)
+    V(fwload, 1, 0) V(fwstore, 1, 0) V(fwmul, 1, 0) V(fwflags, 1, 0) V(fwdeep, 1, 0) V(fwkill, 1, 0)
+    V(fwdload, 1, 0) V(fwmany, 1, 0) V(fwdcb, 1, 0) V(fwdcmp, 1, 1) VF(fwmiss, 1, 0)
 #undef V
+#undef VF
 };
 
 // Inputs that take both ways out of the branch cases, and carries both ways.
@@ -297,6 +344,18 @@ static int values(void) {
             for (int m = 0; m < 6; m++)
                 got.mem[m] = 0x1122334455667788ull * (uint64_t) (m + 1) ^ inputs[in][0];
             want = got;
+            // two fresh mappings each, touched first inside the case
+            uint8_t *page_got = NULL, *page_want = NULL;
+            if (vcases[i].fresh) {
+                page_got = mmap(NULL, 2 * PG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                page_want = mmap(NULL, 2 * PG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                if (page_got == MAP_FAILED || page_want == MAP_FAILED) {
+                    printf("stitch_run: %s: mmap failed\n", vcases[i].name);
+                    return failures + 1;
+                }
+                got.mem[5] = (uint64_t) page_got;
+                want.mem[5] = (uint64_t) page_want;
+            }
             vcases[i].split(&want);
             if (in == 0 && stitch_checked) {
                 struct made made = made_by(vcases[i].run, &got);
@@ -322,6 +381,16 @@ static int values(void) {
                        (unsigned long long) want.mem[0], (unsigned long long) want.mem[1],
                        (unsigned long long) want.mem[2], (unsigned long long) want.mem[3]);
                 failures++;
+            }
+            if (vcases[i].fresh) {
+                if (memcmp(page_got, page_want, 2 * PG) != 0) {
+                    printf("stitch_run: %s, input %u: the fresh pages differ: got %#llx, want %#llx\n",
+                           vcases[i].name, in, (unsigned long long) ((uint64_t *) page_got)[1],
+                           (unsigned long long) ((uint64_t *) page_want)[1]);
+                    failures++;
+                }
+                munmap(page_got, 2 * PG);
+                munmap(page_want, 2 * PG);
             }
         }
     }
@@ -381,6 +450,8 @@ FCASE(f_pre,    "add x13, x17, #1\n", "stp x3, x13, [x5, #16]!", "add x3, x5, #0
 // the body that faults took its base or its value from the one before it
 FCASE(f_fwbase, "add x13, x5, #8\n", "ldr x3, [x13]", "add x13, x3, #1\n")
 FCASE(f_fwval,  "ldr x13, [x17]\n", "str x13, [x5, #8]", "add x3, x13, #1\n")
+// results made before the body that faults, read after it from further back
+FCASE(f_held,   "add x13, x17, #8\n add x3, x17, #1\n", "ldr x10, [x5]", "add x13, x13, x3\n eor x3, x3, x10\n")
 
 static unsigned lines(const char *text) {
     unsigned n = 0;
@@ -477,6 +548,9 @@ static int faults(void) {
                 0x333, b + 8, 0, 0xb1, 0xb2, b, r);
         failures += fault_case("ld;ST<-;alu", f_fwval, f_fwval_f, f_fwval_text, good, bad, 8, NULL,
                 0x333, 0xa0, 0, 0xa1, 0xa0, b, r);
+        // The two before it have committed what the two after it read.
+        failures += fault_case("alu;alu;LD;alu<-3;alu<-3", f_held, f_held_f, f_held_text, good, bad, 0, NULL,
+                g + 1, g + 8, 0, (g + 1) ^ 0xb0, 2 * g + 9, b, r);
     }
     munmap(good, 2 * PG);
     return failures;

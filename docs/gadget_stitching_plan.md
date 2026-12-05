@@ -6,8 +6,11 @@ suite and on its own test, and on the Mac CLI it is 5-10% faster than the pairs
 alone on 7-Zip, Python, gzip and the digests, and flat on gcc (see
 "Forwarding inside a stitched gadget"). On the M4 iPad, in an Xcode build, it
 is 8.3% faster on 7-Zip, 15-24% on three of the five digests and 1-6% on
-Python (2026-12-05). The A10X is not timed yet.
-docs/TODO.md has the entry.
+Python (2026-12-05). Step 5's second form, a body taking a result from up to 15
+bodies back (2026-12-05), takes the Mac CLI to 10-16% faster than the pairs
+alone on the same four, 4-6% beyond the first form, and gcc still flat (see
+"Forwarding from further back"). Neither iPad has timed the second form, and
+the A10X neither. docs/TODO.md has the entry.
 
 ## The idea
 
@@ -262,6 +265,8 @@ its **shape**. A body that does not forward is always correct.
   (a gadget is 4-aligned; `arm64_stitch_init` refuses the table otherwise). At
   each step the walk tries the step's own choice first
   (`arm64_chain_fw`, under the `fwd` bit), then the same gadget without one.
+  (The second form replaced this: the choice became the shape, in a field of
+  its own; see "Forwarding from further back".)
 
 **What it costs in coverage: nothing to speak of.** The same 15-profile
 analysis as §1 (`--frag`), keyed with and without shapes: every share moves by
@@ -349,6 +354,146 @@ fib, md5, sha256 and sha512. The device agrees with the Mac on 7-Zip (8.3%
 against 8.6%); the digests gain more on the device in the three that gain at
 all.
 
+## Forwarding from further back (2026-12-05)
+
+Step 5's second form. A body may take either of its first two operands from
+the result of any body up to 15 before it in the run, not only the one just
+before. 7-Zip's second-hottest block was the case for it: 9 steps, of which the
+first form forwarded 2, because the other operands came from two or more bodies
+back.
+
+**The shape.** For each of a step's two operands, how many steps back the step
+is whose result it reads, 0 for none. That step must be the **last** to write
+the operand's slot, and must leave what it wrote in a host register (R_). So
+the translator has to know everything each body writes:
+- an ALU body or a load: the slot its first parameter names;
+- a store: no register;
+- ldp: the two slots packed in its first parameter; with write-back, also the
+  base's slot, its second; stp with write-back: the base's slot;
+- a gadget with no body, or a branch: anything.
+
+gen-stitch.py's `WR` table says which, by family, and refuses a family it does
+not know. A pair load or a write-back leaves no result to forward, so a result
+from before it in the same register is not forwarded either: its readers read
+the slot. The shape is a property of the steps' parameters and is independent
+of the guest register numbers, as the first form's choice was. It is counted
+inside the run: a result from before the run's first body is read from its
+slot.
+
+**Holding a result.** The body just before leaves its result in x12 or x17,
+as in the first form. A result read further on is copied, by a `mov` after the
+body that made it, into one of six registers that no body writes:
+- x3-x6: the slow paths' calls into C go through save_c, which saves them;
+- x20 and x26: callee-saved, so the C keeps them, and jit_enter saves them for
+  its own caller.
+
+x27 is not one of them: the slow paths' helpers use it for their own state,
+as one of the controls below shows. gen-stitch.py allocates the six in order
+of the producers, each held until its last reader, and a register is free again
+for a result made by that reader or later. When all six are taken, the result
+is not held and its readers read the slot. In the table below that happens to
+73 results.
+
+**Pieces.**
+- **jitprof** records each step's shape against the block, as hundred
+  thousands of the step's count (`jitprof_note_shape`). The ten-thousands
+  digit stays, for the tools that read only that.
+- **jitprof-stitch.py** writes tokens `g+n<d>+m<d>` (`+n` for d 1), cutting
+  each run's shapes at its start, and a piece's at the piece's start under
+  `--frag`. Two new options: `--depth D` keys only on forwards from up to D
+  back (1 is the first form), and `--fwd-stats` reports the share of operands
+  each distance could give.
+- **gen-stitch.py** parses the shapes, allocates the registers and writes the
+  `mov`s. stitch.h gets `arm64_stitch_shape` (n's distance in the low four
+  bits, m's in the high four), and every gadget with a body gets an
+  `arm64_chain_info` entry with what it writes.
+- **gen.c** computes the shape with `arm64_chain_shape`, over a ring of the
+  block's last 15 steps:
+  - for the profile, as each step is made;
+  - for the pass, once per block before matching.
+  
+  The trie's key is (gadget, parent, shape), the shape in a field of its own,
+  so a gadget's alignment no longer matters. At each step the walk tries the
+  whole shape first, then parts of it: what comes from the step just before,
+  each operand alone, and so on, then nothing. Any part is correct, since what
+  is not forwarded is read from its slot.
+
+**How much could forward.** Of the operands that executed steps inside runs
+read, the share a result in the run could give, by how far back it is
+(`--fwd-stats`, the 21 profiles):
+
+| profile | d=1 | d=2 | d=3 | d=4-7 | d=8-15 | any |
+|---|---|---|---|---|---|---|
+| 7-Zip | 19.2% | 6.3 | 1.4 | 2.3 | 0.7 | 29.9 |
+| Python | 11.7 | 5.1 | 2.5 | 2.6 | 0.5 | 22.4 |
+| gzip (busybox) | 15.4 | 3.6 | 1.0 | 1.0 | 0.2 | 21.2 |
+| digests (busybox) | 11.1 | 4.6 | 2.7 | 2.9 | 1.2 | 22.6 |
+| digests (coreutils, b2sum) | 10.0 | 12.3 | 3.6 | 10.2 | 6.4 | 42.4 |
+| openssl (Alpine) | 2.2 | 2.1 | 0.7 | 11.1 | 3.4 | 19.6 |
+| gcc (Alpine) | 10.6 | 4.4 | 1.4 | 1.4 | 0.2 | 17.9 |
+| sqlite3 | 9.3 | 6.3 | 1.7 | 1.9 | 0.4 | 19.6 |
+
+Further back roughly doubles what forwards on 7-Zip, Python and gcc. It
+quadruples it on the coreutils digests and reaches openssl at all: its perlasm
+rounds keep values four to fifteen instructions apart.
+
+**What it costs in coverage: nothing.** The 15-profile analysis of §1 at
+K = 1024 (`--frag`), keyed with full shapes and with `--depth 1`: every share
+is within 0.2 points. Full shapes split no sequence into variants that matter.
+
+**The table.** 1024 runs from the 21 profiles, re-profiled with shapes, plus
+stitch-test.tab's 47:
+- 1071 entries, 733 KiB of code (the first form: 714 KiB for 1063);
+- 2557 forwards from the body just before, 4246 from further back, 73 results
+  not held.
+
+**Correctness.**
+- stitch_run.c has seven new value cases and one new fault case:
+  - results read two to eight bodies on, into either operand, while the
+    bodies between make others;
+  - a later writer of the same register is the one read;
+  - a pair load, a write-back pair's base and a write-back load's leave
+    nothing to forward;
+  - loads' results, 64 and 32 bits, read further on;
+  - more results at once than six registers (two are not held);
+  - into a cbz and a compare-and-branch;
+  - results held while a body between takes a slow path that calls out: the
+    first touch of fresh pages (a TLB miss), a store to them, and a load
+    across into the next page. Their pages are compared too;
+  - a fault between results and their readers.
+- **Controls:**
+  - x27 as the first save register: fwmiss fails (all six inputs, values
+    and pages), and so does fwkill, whose write-back store takes a slow path;
+  - each further-back reader given the next save register: values wrong from
+    the first cases on, then a segfault on a wrong base;
+  - gen.c not counting what ldp and the write-backs write, and the test's
+    table made under that: fwkill and fwstore fail.
+- **The arm64 suite** with this build: Devuan 397 PASS. Alpine 3.24.2 396
+  PASS and timer_missed_periods failing under the two legs' load; alone it
+  passes 3 of 3.
+- **Workload outputs** with the bit off and on are identical, on cmp.sh's
+  list: 72,282 stitched gadgets made on Alpine, 41,660 on Devuan.
+
+**Timing.** Mac CLI, MBP5, build-o2, alpine-arm64-test, 4 rounds, the arms
+rotated, medians. Two binaries from the same code and the same profiles:
+- `ish-d1`, its table emitted with `--depth 1`;
+- `ish-deep`, the full shapes.
+
+`off` is ish-deep with `stitch=0`.
+
+| workload | off | depth 1 | deep | deep vs depth 1 | deep vs off |
+|---|---|---|---|---|---|
+| 7-Zip (`7z b 1 -mmt1 -md22`) | 21.75 s | 19.88 | 18.76 | 5.7% faster | 13.7% |
+| busybox digests | 2.52 | 2.25 | 2.11 | 6.1% | 16.4% |
+| busybox gzip | 5.59 | 5.20 | 5.00 | 3.9% | 10.5% |
+| pybench | 4.30 | 4.02 | 3.78 | 6.0% | 12.1% |
+| gcc, 8 files at -O2 | 18.13 | 18.17 | 17.99 | flat | flat |
+
+The ranges of depth 1 and deep do not overlap for 7-Zip (19.53-20.07 against
+18.13-19.00), the digests and gzip. pybench's do, by one depth-1 round
+(5.93 s). gcc is flat for the reason it was before: coverage. Depth 1 against
+off reproduces the first form's result (8.6% on 7-Zip both times).
+
 `echo stitch=0 > /proc/ish/arm64_jit_fuse` turns it off; `fwd=0` turns off
 forwarding in stitched gadgets as in pairs.
 
@@ -393,17 +538,17 @@ forwarding in stitched gadgets as in pairs.
    - gen-stitch.py passes the choice to the body as fuse2_one does (`fn`/`fm`
      = the previous body's R_); gen.c's trie keys on (gadget word, choice).
 
-   All three are done. The next form reaches further back: 7-Zip's second
-   hottest block (3.7%) has 9 steps of which two can forward, because each
-   operand comes from two or more bodies back. That needs a body to read a
-   result older than the last one, which means more than two host registers
-   kept live across the run, and the shape becomes which earlier body each
-   operand reads.
+   All three are done. **The second form reaches further back, built
+   2026-12-05** (see "Forwarding from further back"). 7-Zip's second hottest
+   block (3.7%) has 9 steps, of which the first form forwarded two, because
+   each operand comes from two or more bodies back. Now each operand reads
+   the result of any body up to 15 back, the shape says which, and results are
+   held in six registers no body writes.
 6. **Timing.** The `stitch` bit off and on, alternated: done on the Mac CLI
-   for the prototype and for step 5, and on the M4 iPad for step 5
-   (2026-12-05). Then:
-   - tests/bench-ab on the A10X, and on both iPads for each later lever (4,
-     then deeper forwarding);
+   for the prototype and for both forms of step 5, and on the M4 iPad for the
+   first form (2026-12-05). Then:
+   - tests/bench-ab on the A10X, and on both iPads for each later lever (the
+     second form of step 5, then 4);
    - pybench, 7-Zip, the digests and a gcc compile.
 7. **riscv64.** The same machinery: its frag.h, pairs.h and gen.c pass already
    mirror arm64's. i386 and amd64 have no frag.h bodies, so they are not in
@@ -422,6 +567,8 @@ python3 tools/jitprof-key-survival.py ~/stitch/prof/a-py.prof ~/stitch/prof/p-py
 ```
 
 The 15-profile analysis takes about 7 minutes; the gcc profiles dominate.
+`--fwd-stats` reports what could forward from how far back; `--depth 1` keys
+runs as the first form of step 5 did.
 `--sizes` takes `nm -n` of the same `ish` for the byte estimate.
 
 The tables and the generated files. stitch-test.tab comes from a profile of the

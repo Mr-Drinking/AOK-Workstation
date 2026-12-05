@@ -202,3 +202,8 @@ void jitprof_note_chain(struct jitprof_block *block, unsigned how) {
     if (block != NULL && block->ns >= 3)
         block->steps[block->ns - 1] += 10000 * how;
 }
+
+void jitprof_note_shape(struct jitprof_block *block, unsigned shape) {
+    if (block != NULL && block->ns >= 3)
+        block->steps[block->ns - 1] += 100000 * (uint64_t) shape;
+}

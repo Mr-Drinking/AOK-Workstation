@@ -38,10 +38,16 @@ Every share is of the dispatches with no fusion. Options:
                     every profile given, one sequence a line, most valuable
                     first -- jit/guest-arm64/stitch.tab, for tools/gen-stitch.py
   --no-shape        key runs on the gadgets alone. By default a step after a
-                    run's first is "g+n" or "g+m" when it could take its first
-                    or second operand from the step before it (the profile's
-                    ten-thousands digit, jit/gen.c's arm64_chain_fw): a stitched
-                    body that forwards, as the second of a pair does
+                    run's first carries "+n<d>" or "+m<d>" ("+n" for d 1) when
+                    it could take its first or second operand from the result
+                    of the step d before it in the run (the profile's hundred
+                    thousands, jit/gen.c's arm64_chain_shape): a stitched body
+                    that forwards
+  --depth D         only forwards from at most D steps back (default 15; 1 is
+                    the pairs' own, from the step just before)
+  --fwd-stats       instead of the report: per profile, of the operands the
+                    executed steps inside runs read, the share each distance
+                    could forward from
   --test-runs LO HI FILE
                     instead of the report: write the runs of the blocks that
                     start at LO..HI (stitch_run --ranges prints them) that follow
@@ -58,6 +64,8 @@ nm_file = None
 top = 0
 emit = None
 shape = True
+depth = 15
+fwd_stats = False
 test_runs = None
 paths = []
 while args:
@@ -69,6 +77,8 @@ while args:
     elif a == '--top': top = int(args.pop(0))
     elif a == '--emit': emit = (int(args.pop(0)), args.pop(0))
     elif a == '--no-shape': shape = False
+    elif a == '--depth': depth = int(args.pop(0))
+    elif a == '--fwd-stats': fwd_stats = True
     elif a == '--test-runs': test_runs = (int(args.pop(0), 16), int(args.pop(0), 16), args.pop(0))
     elif a.startswith('--'): sys.exit('unknown option ' + a)
     else: paths.append(a)
@@ -88,7 +98,22 @@ def strip(name):
             return name[len(p):]
     return name
 
-# profile -> list of (count, [(gadget, fused_onto_previous, forward)])
+def shape_of(c):
+    """A step's shape from its profile count field: (dn, dm), each how many
+    steps back the result its first or second operand could take is, 0 none.
+    Profiles from before shapes have only the ten-thousands digit: the step
+    just before, into the first operand (1) or the second (2)."""
+    if not shape:
+        return (0, 0)
+    sh = (c // 100000) % 256
+    if sh:
+        dn, dm = sh & 15, sh >> 4
+    else:
+        old = (c // 10000) % 10
+        dn, dm = (1 if old == 1 else 0), (1 if old == 2 else 0)
+    return (dn if dn <= depth else 0, dm if dm <= depth else 0)
+
+# profile -> list of (count, [(gadget, fused_onto_previous, (dn, dm))])
 profiles = []
 for path in paths:
     blocks = []
@@ -103,21 +128,44 @@ for path in paths:
         for t in p[3:]:
             name, w, c = t.rsplit('/', 2)
             c = int(c)
-            steps.append((strip(name), (c // 100) % 10 != 0, (c // 10000) % 10 if shape else 0))
+            steps.append((strip(name), (c // 100) % 10 != 0, shape_of(c)))
         blocks.append((n, steps))
     tag = os.path.basename(path)
     if tag.endswith('.prof'):
         tag = tag[:-5]
     profiles.append((tag, blocks))
 
+def token(g, dn, dm):
+    t = g
+    for o, d in (('n', dn), ('m', dm)):
+        if d:
+            t += '+' + o + (str(d) if d > 1 else '')
+    return t
+
 def key_of(steps, a, b):
-    """A run's table key: its gadgets, each after the first marked with the
-    operand it could take from the one before it."""
-    return tuple(steps[k][0] + ('+n', '+m')[steps[k][2] - 1] if k > a and steps[k][2] in (1, 2)
-                 else steps[k][0] for k in range(a, b))
+    """A run's table key: its gadgets, each marked with the operands it could
+    take from a step before it in the run, and how far back."""
+    out = []
+    for k in range(a, b):
+        dn, dm = steps[k][2]
+        inrun = k - a
+        out.append(token(steps[k][0], dn if dn <= inrun else 0, dm if dm <= inrun else 0))
+    return tuple(out)
 
 def plain(tok):
     return tok.partition('+')[0]
+
+def from_start(toks):
+    """A run's tokens as a piece of it that begins at toks[0] sees them: what
+    comes from before the piece is not forwarded."""
+    out = []
+    for t, tok in enumerate(toks):
+        parts = tok.split('+')
+        d = {'n': 0, 'm': 0}
+        for q in parts[1:]:
+            d[q[0]] = int(q[1:] or 1)
+        out.append(token(parts[0], d['n'] if d['n'] <= t else 0, d['m'] if d['m'] <= t else 0))
+    return tuple(out)
 
 def runs_of(steps):
     """Split a block's steps into maximal runs: [(start, end)] half-open, each
@@ -152,7 +200,7 @@ if test_runs is not None:
             steps = []
             for t in p[3:]:
                 name, w, c = t.rsplit('/', 2)
-                steps.append((strip(name), False, (int(c) // 10000) % 10 if shape else 0))
+                steps.append((strip(name), False, shape_of(int(c))))
             for i, j in runs_of(steps):
                 key = key_of(steps, i, j)
                 # csel's step is its condition's gadget, then csel's
@@ -167,6 +215,25 @@ if test_runs is not None:
         for key in found:
             f.write(' '.join(key) + '\n')
     print('%d runs, %d gadgets' % (len(found), sum(len(k) for k in found)))
+    sys.exit(0)
+
+if fwd_stats:
+    print('Of the operands executed steps inside runs read (their first two), the share the')
+    print('result of a step d before it in the run could give, by d.')
+    print('%-8s %7s %7s %7s %7s %7s %7s' % ('profile', 'd=1', 'd=2', 'd=3', 'd=4-7', 'd=8-15', 'any'))
+    for tag, blocks in profiles:
+        by = collections.Counter()
+        tot = 0
+        for n, steps in blocks:
+            for a, b in runs_of(steps):
+                for k in range(a, b):
+                    tot += 2 * n
+                    for d in steps[k][2]:
+                        if 0 < d <= k - a:
+                            by[1 if d == 1 else 2 if d == 2 else 3 if d == 3 else 4 if d < 8 else 8] += n
+        t = max(tot, 1)
+        print('%-8s %6.1f%% %6.1f%% %6.1f%% %6.1f%% %6.1f%% %6.1f%%' % (tag, 100.0 * by[1] / t, 100.0 * by[2] / t,
+              100.0 * by[3] / t, 100.0 * by[4] / t, 100.0 * by[8] / t, 100.0 * sum(by.values()) / t))
     sys.exit(0)
 
 def pair_dispatches(steps, a, b):
@@ -214,12 +281,16 @@ def frag_cover(key, tab_by_first, maxlen):
     L = len(key)
     while i < L:
         best = 0
-        # a piece's first body has none before it to forward from
+        # a piece's bodies forward only from inside it
         first = plain(key[i])
+        tail = None
         for cand in tab_by_first.get(first, ()):
             l = len(cand)
-            if l > best and l <= L - i and (first,) + key[i + 1:i + l] == cand:
-                best = l
+            if l > best and l <= L - i:
+                if tail is None:
+                    tail = from_start(key[i:])
+                if tail[:l] == cand:
+                    best = l
         if best >= 2:
             pieces.append((i, i + best))
             i += best

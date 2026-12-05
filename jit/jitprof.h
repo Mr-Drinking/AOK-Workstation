@@ -39,9 +39,15 @@ void jitprof_note_fusable(struct jitprof_block *block, unsigned how);
 // arm64: the step just noted could take its first (how = 1) or second (2)
 // operand from the host register the step before it leaves its result in,
 // whatever the two gadgets -- what a stitched gadget's body may forward
-// (jit/gen.c's arm64_chain_fw; docs/gadget_stitching_plan.md). As ten
+// (jit/gen.c's arm64_chain_note; docs/gadget_stitching_plan.md). As ten
 // thousands.
 void jitprof_note_chain(struct jitprof_block *block, unsigned how);
+// arm64: the step just noted could take its first operand (shape bits 0-3)
+// and its second (4-7) from the result of the step that many before it in
+// the block, 0 none (jit/gen.c's arm64_chain_shape) -- what a stitched
+// gadget's body may forward from any body before it in the run. As hundred
+// thousands.
+void jitprof_note_shape(struct jitprof_block *block, unsigned shape);
 // Write the file (main.c's cli_halt); no-op unless ISH_JIT_PROFILE.
 void jitprof_dump(void);
 

@@ -76,4 +76,19 @@ w p-gcc  $P "$(gcc_script /usr/bin/gcc)"
 w p-gzip $P "$(gzip_script /usr/bin/seq /bin/gzip)"
 w p-dig  $P "$(dig_script /usr/bin/seq /usr/bin/sha256sum /usr/bin/sha512sum /usr/bin/md5sum)"
 w p-sh   $P 'i=0; n=0; while [ $i -lt 20000 ]; do i=$((i+1)); case $i in *7) n=$((n+i));; esac; done; echo $n; /usr/bin/seq 1 200000 | /usr/bin/awk "{s+=\$1%7} END{print s}"; /usr/bin/seq 1 200000 | /usr/bin/sort -r | head -1'
+
+# NA, ND: small text tools that no table is trained on (groups na and nd, which
+# [adp]-* does not match), for the C library check: jitprof-stitch.py --unseen
+# na,nd. busybox in A; GNU tools and mawk in D.
+for r in A D; do
+    [ $r = A ] && root=$A || root=$D
+    [ $r = A ] && awk=/usr/bin/awk || awk=/usr/bin/mawk
+    n=n$(echo $r | tr AD ad)
+    w $n-find $root '/usr/bin/find /usr -type f | /usr/bin/sort | /usr/bin/wc -l'
+    w $n-ls   $root '/bin/ls -lR /usr | /usr/bin/wc -l'
+    w $n-grep $root '/bin/grep -r -c -E "static|inline" /usr/include | /usr/bin/wc -l'
+    w $n-tar  $root '/bin/tar cf - /usr/include | /usr/bin/wc -c'
+    w $n-sed  $root '/usr/bin/yes abc123def | /usr/bin/head -n 300000 | /bin/sed "s/[0-9]/N/g" | /usr/bin/wc -c'
+    w $n-awk  $root "$awk \"BEGIN{for(i=0;i<200000;i++) printf \\\"%d %s %x\\\\n\\\", i, \\\"k\\\" i, i*7}\" | /usr/bin/wc -c"
+done
 echo ALL-DONE >> "$LOG/summary.txt"

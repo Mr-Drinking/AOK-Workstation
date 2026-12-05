@@ -10,7 +10,9 @@ Python (2026-12-05). Step 5's second form, a body taking a result from up to 15
 bodies back (2026-12-05), takes the Mac CLI to 10-16% faster than the pairs
 alone on the same four, 4-6% beyond the first form, and gcc still flat (see
 "Forwarding from further back"). Neither iPad has timed the second form, and
-the A10X neither. docs/TODO.md has the entry.
+the A10X neither. The C library is where a table's reach past the programs it
+was trained on comes from, and it is tied to the library's release (2026-12-05,
+"The C library"). docs/TODO.md has the entry.
 
 ## The idea
 
@@ -497,6 +499,170 @@ off reproduces the first form's result (8.6% on 7-Zip both times).
 `echo stitch=0 > /proc/ish/arm64_jit_fuse` turns it off; `fwd=0` turns off
 forwarding in stitched gadgets as in pairs.
 
+## The C library (2026-12-05)
+
+Mike's question: the C library's busiest routines run under every program and
+change little from release to release, so could runs from them serve programs
+a table never saw? Three measurements, on MBP5, with the 15 [ad] profiles above
+and 12 new ones.
+
+**Which blocks are the library's.** `tools/jitprof-libc.py` takes the library's
+files from the root: musl's ld-musl-aarch64.so.1; glibc's libc.so.6,
+ld-linux-aarch64.so.1 and libm.so.6. A block is the library's when its
+instruction words are the library's bytes at the place its address falls. The
+load address is found per process, voted for by the profile's own blocks.
+Controls: glibc's files find nothing in a musl profile, and musl's file finds
+under 0.05% of the dispatches in a glibc one.
+
+### How much runs there
+
+The share of the dispatches with no fusion that are in the C library's blocks:
+
+| workload | Alpine, musl 1.2.6 | Devuan, glibc 2.41 |
+|---|---|---|
+| 7-Zip | 0.0% | |
+| openssl speed | 0.8% | 0.6% |
+| node | 1.4% | |
+| Python | 1.5% | |
+| sqlite | | 1.6% |
+| gcc | 4.9% | 4.5% |
+| perl | | 11.5% |
+| gawk | | 16.6% |
+| gzip | 46.8% | 0.6% |
+| shell loop, awk, sort | 49.4% | |
+| digests | 70.1% | 3.9% |
+
+Alpine's three large shares are not gzip's or the digests'. Those workloads
+make their input with busybox `seq`, which formats every number through musl's
+floating-point printf. Devuan's GNU `seq` spends far less there.
+
+Twelve small text tools that no profile above ran (busybox on Alpine; GNU's,
+and mawk, on Devuan; the na- and nd- workloads):
+
+| tool | Alpine | Devuan |
+|---|---|---|
+| `find /usr -type f \| sort` | 40.8% | 42.7% |
+| `ls -lR /usr` | 76.2% | 36.0% |
+| `grep -r -c -E` over /usr/include | 89.9% | 3.5% |
+| `tar cf - /usr/include` | 23.5% | 29.7% |
+| `sed s/[0-9]/N/g` | 87.4% | 70.6% |
+| an awk `printf` loop | 73.9% | 59.3% |
+
+busybox grep and both seds run the C library's regex; GNU grep has its own
+matcher. So programs that compute spend 0-5% in the C library, and the small
+tools that shell scripts are made of spend a quarter to nine tenths.
+
+### Room for it in the table
+
+K = 1024, `--frag`, each profile scored with the table trained on the other 14
+(loo). +R keeps the table's first R entries for the runs that save the most in
+the C library's blocks across the training profiles, and fills the rest as
+usual:
+
+| profile | in libc | loo | +256 | +512 |
+|---|---|---|---|---|
+| a-sh | 49.4% | 36.8% | 39.2% | 44.9% |
+| a-dig | 70.1% | 40.4% | 43.4% | 45.6% |
+| a-gzip | 46.8% | 36.3% | 37.4% | 38.0% |
+| d-perl | 11.5% | 37.8% | 38.2% | 40.9% |
+| a-ssl | 0.8% | 58.4% | 58.2% | 57.3% |
+| d-ssl | 0.6% | 60.6% | 60.4% | 59.5% |
+| the other nine | | | within 0.5 points | |
+
++128 changes nothing: the library's best 128 runs are in the table already.
+The first three overstate the gain, because all three start with the same
+`seq`, so each one's loo still trains on the other two's.
+
+### Programs no table saw
+
+The twelve tools, scored with tables trained on the 15 profiles
+(`--unseen na,nd`). The last column is how much of what the table saves
+beyond the pairs is in the C library's blocks (rounded to 5%: derived from
+the run's other columns, `--libc` now prints it):
+
+| tool | pairs | table | +512 | ceiling | of the table's saving, in libc |
+|---|---|---|---|---|---|
+| busybox find | 28.7% | 54.1% | 57.0% | 58.8% | ~45% |
+| busybox tar | 25.7% | 50.9% | 50.9% | 52.7% | ~40% |
+| busybox awk | 28.2% | 51.4% | 52.4% | 57.7% | ~80% |
+| busybox ls | 27.5% | 48.5% | 50.0% | 56.0% | ~80% |
+| busybox sed | 23.0% | 41.4% | 48.5% | 57.8% | ~95% |
+| busybox grep | 26.4% | 34.8% | 38.6% | 57.5% | ~95% |
+| GNU find | 32.6% | 46.2% | 49.6% | 63.7% | ~35% |
+| GNU sed | 30.7% | 38.5% | 39.7% | 62.2% | ~70% |
+| GNU tar | 27.7% | 35.9% | 38.4% | 58.1% | ~55% |
+| mawk | 27.9% | 34.0% | 37.1% | 59.6% | ~55% |
+| GNU ls | 26.3% | 33.4% | 35.7% | 58.0% | ~50% |
+| GNU grep | 22.8% | 24.5% | 26.9% | 71.0% | ~20% |
+
+This is the measurement that answers the question. §1 found that a table adds
+1-5 points to a program it never saw. For these tools it adds 2-25, and on
+Alpine it reaches most of the ceiling on find, tar, awk and ls. Much of that
+is the C library: a fifth (GNU grep) to nine tenths (busybox sed and grep) of
+what the table saves on them is in its blocks.
+The rest of busybox's is busybox's own: it is one binary, so the training
+set's `seq`, `sort` and `awk` share helpers with find and tar. Reserving 512
+entries adds up to 7 points (busybox sed) and 2-3 on most of the others, and
+costs openssl about a point.
+
+### Release to release
+
+The same workloads on other releases' roots, with only the library's blocks
+kept (`jitprof-libc.py --split`). Key survival, as in §3: of the new release's
+executed instructions in the library, the share in blocks whose guest words,
+or gadget sequence, the old release's profile has:
+
+| old → new | guest words | gadget sequence |
+|---|---|---|
+| musl 1.2.5-r9 (Alpine 3.21) → 1.2.5-r10 (3.22) | 100% | 100% |
+| musl 1.2.5-r10 (3.22, GCC 14.2) → 1.2.6-r2 (3.24, GCC 15.2) | 2.0-6.5% | 39.6-44.2% |
+| glibc 2.41 (Devuan's) → 2.43 (Arch's, GCC 16.1) | 0.6-2.5% | 30.0-63.0% |
+
+Within a release, the library's code stays byte for byte the same across
+rebuilds. A new release changes most of it. Busybox, 1.37 → 1.38 in the same
+step, kept 58-99% by gadget sequence, and Python's point release in §3 kept
+97.4%.
+
+Tables of the library's runs alone (K = 512, `--frag`), trained on the old
+release and scored on the new one. Shares here are of the library's own
+dispatches:
+
+| new release, workload | pairs | old release's table | new release's, other workloads | ceiling |
+|---|---|---|---|---|
+| musl 1.2.6, digests | 23.0% | 35.7% | 53.9% | 53.9% |
+| musl 1.2.6, gzip | 23.2% | 36.9% | 54.6% | 54.6% |
+| musl 1.2.6, shell | 22.2% | 34.0% | 50.3% | 55.7% |
+| glibc 2.43, gcc | 29.6% | 38.7% | 59.0% | 63.5% |
+| glibc 2.43, openssl | 28.4% | 33.6% | 65.1% | 65.8% |
+| glibc 2.43, digests | 33.7% | 45.8% | 60.6% | 62.6% |
+| glibc 2.43, sqlite | 30.6% | 41.1% | 54.6% | 60.1% |
+| glibc 2.43, gzip | 31.2% | 40.6% | 59.1% | 60.7% |
+| glibc 2.43, gawk | 26.1% | 45.5% | 31.5% | 58.4% |
+
+The old release's table gets between a seventh (openssl) and three fifths
+(gawk) of the way from the pairs to the ceiling, most near a third. The new
+release's own table, made from other programs, gets nearly all of it. gawk is
+the exception: no other program ran its paths through glibc. In both
+comparisons the compiler changed with the release, so these do not say which
+of the two moved the code.
+
+### What it means
+
+- **The idea holds where a shell spends its time.** Every program runs the
+  same library code, so the library is where a table's reach past its own
+  programs comes from: much of what it saves on tools it never saw. Programs
+  that compute (7-Zip, Python, openssl, gcc) spend 0-5% there, so it does
+  little for them.
+- **A reserve is not worth it at K = 1024.** The library's best runs already
+  win entries on merit. Reserving half the table adds 1-7 points to the
+  library-heavy tools and costs openssl about a point.
+- **The table belongs to the library release it was profiled on.** Rebuilds
+  within a distro release change nothing. A new release, with its new
+  compiler, keeps 30-63% by gadget sequence, and an old table recovers a
+  seventh to three fifths of what the new one would. So the shipped table
+  should be re-profiled when Alpine or Devuan moves to a new C library: with
+  their yearly releases, not with `apk upgrade` inside one.
+
 ## The prototype, in order
 
 1-3. **Generator, translator, contract: built** (see "The prototype as
@@ -570,6 +736,23 @@ The 15-profile analysis takes about 7 minutes; the gcc profiles dominate.
 `--fwd-stats` reports what could forward from how far back; `--depth 1` keys
 runs as the first form of step 5 did.
 `--sizes` takes `nm -n` of the same `ish` for the byte estimate.
+
+The C library ("The C library"). L names its files in the two roots:
+
+```sh
+G=build/devuan-arm64-db/data/usr/lib/aarch64-linux-gnu
+L=build/alpine-arm64-test/data/lib/ld-musl-aarch64.so.1,$G/libc.so.6,$G/ld-linux-aarch64.so.1,$G/libm.so.6
+python3 tools/jitprof-libc.py $(echo $L | tr , ' ') -- ~/stitch/prof/*.prof     # the share in it
+python3 tools/jitprof-stitch.py --frag --k 1024 --unseen na,nd --libc $L --reserve 256,512 \
+    ~/stitch/prof/[ad]-*.prof ~/stitch/prof/n[ad]-*.prof                      # ~9 min
+# another release: profile its root, keep the library's blocks, compare
+STITCH=~/stitch-old A=build/arm64-pristine bash tools/jitprof-stitch-workloads.sh a-gzip a-dig a-sh
+python3 tools/jitprof-libc.py --split ~/old-lib build/arm64-pristine/data/lib/ld-musl-aarch64.so.1 -- ~/stitch-old/prof/*.prof
+python3 tools/jitprof-libc.py --split ~/new-lib build/alpine-arm64-test/data/lib/ld-musl-aarch64.so.1 -- ~/stitch/prof/a-{gzip,dig,sh}.prof
+python3 tools/jitprof-key-survival.py ~/old-lib/a-dig.prof ~/new-lib/a-dig.prof
+#   for the tables, copy the old ones to o-<name>.prof and the new to n-<name>.prof, then
+#   python3 tools/jitprof-stitch.py --frag --k 128,512 --unseen n o-*.prof n-*.prof
+```
 
 The tables and the generated files. stitch-test.tab comes from a profile of the
 test itself, compiled in a root (ISH_REAL_MNT mounts tests/manual at /realmnt):

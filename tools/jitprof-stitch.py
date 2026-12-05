@@ -53,6 +53,19 @@ Every share is of the dispatches with no fusion. Options:
                     start at LO..HI (stitch_run --ranges prints them) that follow
                     a `csel ..., eq`, tests/manual/arm64/stitch_run.c's separator --
                     jit/guest-arm64/stitch-test.tab
+  --unseen G[,G...] profiles of these groups are never trained on: their loo
+                    and cross are tables trained on the rest (programs no
+                    table saw)
+  --libc LIB[,LIB...]
+                    the C library's ELF files (tools/jitprof-libc.py says how a
+                    block is found to be theirs): adds a report of, per
+                    profile, the share of the dispatches in their blocks, the
+                    share of the ceiling's saving there, and with --reserve
+                    what loo becomes when the table keeps room for them
+  --reserve R[,R...]
+                    with --libc: tables whose first R entries are the runs
+                    that save the most in the libraries' blocks, the rest
+                    filled as usual
 """
 import sys, re, collections, os
 
@@ -67,6 +80,9 @@ shape = True
 depth = 15
 fwd_stats = False
 test_runs = None
+unseen = set()
+libc_paths = None
+reserve = []
 paths = []
 while args:
     a = args.pop(0)
@@ -80,6 +96,9 @@ while args:
     elif a == '--depth': depth = int(args.pop(0))
     elif a == '--fwd-stats': fwd_stats = True
     elif a == '--test-runs': test_runs = (int(args.pop(0), 16), int(args.pop(0), 16), args.pop(0))
+    elif a == '--unseen': unseen = set(args.pop(0).split(','))
+    elif a == '--libc': libc_paths = args.pop(0).split(',')
+    elif a == '--reserve': reserve = [int(x) for x in args.pop(0).split(',')]
     elif a.startswith('--'): sys.exit('unknown option ' + a)
     else: paths.append(a)
 if not paths:
@@ -113,11 +132,23 @@ def shape_of(c):
         dn, dm = (1 if old == 1 else 0), (1 if old == 2 else 0)
     return (dn if dn <= depth else 0, dm if dm <= depth else 0)
 
-# profile -> list of (count, [(gadget, fused_onto_previous, (dn, dm))])
+libmod = None
+if libc_paths:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        'jitprof_libc', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jitprof-libc.py'))
+    libmod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(libmod)
+
+# profile -> list of (count, [(gadget, fused_onto_previous, (dn, dm))]);
+# inlib[tag] says, block by block, whether it is the C library's (--libc).
 profiles = []
+inlib = {}
 for path in paths:
     blocks = []
-    for line in open(path):
+    flags = []
+    lib_lines = libmod.libc_lines(path, libc_paths) if libmod else set()
+    for ln, line in enumerate(open(path)):
         p = line.split()
         if len(p) < 4 or p[0] not in ('arm64g', 'riscv64g'):
             continue
@@ -130,9 +161,11 @@ for path in paths:
             c = int(c)
             steps.append((strip(name), (c // 100) % 10 != 0, shape_of(c)))
         blocks.append((n, steps))
+        flags.append(ln in lib_lines)
     tag = os.path.basename(path)
     if tag.endswith('.prof'):
         tag = tag[:-5]
+    inlib[tag] = flags
     profiles.append((tag, blocks))
 
 def token(g, dn, dm):
@@ -245,11 +278,15 @@ stats = {}
 for tag, blocks in profiles:
     none = pairs = 0
     ceil_saved = 0
+    lib_none = lib_ceil = 0
     savings = collections.Counter()
-    runs = []  # (count, key, steps, a, b) for re-scoring against tables
-    for n, steps in blocks:
+    savings_lib = collections.Counter()
+    runs = []  # (count, key, steps, a, b, pd, lib) for re-scoring against tables
+    for (n, steps), lib in zip(blocks, inlib[tag]):
         none += n * len(steps)
         pairs += n * sum(1 for (g, f, _) in steps if not f)
+        if lib:
+            lib_none += n * len(steps)
         for a, b in runs_of(steps):
             if b - a < 2:
                 continue
@@ -259,17 +296,34 @@ for tag, blocks in profiles:
             ceil_saved += s
             if s:
                 savings[key] += s
-            runs.append((n, key, steps, a, b, pd))
+                if lib:
+                    savings_lib[key] += s
+                    lib_ceil += s
+            runs.append((n, key, steps, a, b, pd, lib))
     stats[tag] = dict(none=max(none, 1), pairs=pairs, ceil=pairs - ceil_saved,
-                      savings=savings, runs=runs)
+                      ceil_saved=ceil_saved, lib_none=lib_none, lib_ceil=lib_ceil,
+                      savings=savings, savings_lib=savings_lib, runs=runs)
 
-def table(train, k):
+def ranking(train, which):
     score = collections.Counter()
     for t in train:
         st = stats[t]
-        for key, s in st['savings'].items():
+        for key, s in st[which].items():
             score[key] += s / st['none']
-    return [key for key, _ in score.most_common(k)]
+    return score
+
+def table(train, k, r=0):
+    """The K runs that save the most across `train`; with r, the first r are
+    the runs that save the most in the C library's blocks."""
+    tab = [key for key, _ in ranking(train, 'savings_lib').most_common(r)] if r else []
+    have = set(tab)
+    for key, _ in ranking(train, 'savings').most_common():
+        if len(tab) >= k:
+            break
+        if key not in have:
+            tab.append(key)
+            have.add(key)
+    return tab
 
 def frag_cover(key, tab_by_first, maxlen):
     """Dispatches for a run whose whole sequence is not in the table: table
@@ -315,35 +369,43 @@ def run_dispatches(steps, a, b, pieces):
             d += 1
     return d
 
-def score(tag, tab):
+def saved(tag, tab, lib_only=False):
+    """Dispatches the table saves beyond the pairs: in every run, or with
+    lib_only in the C library's."""
     st = stats[tag]
     tset = set(tab)
     by_first = collections.defaultdict(list)
     if frag:
         for key in tab:
             by_first[key[0]].append(key)
-    d = st['pairs']
-    for n, key, steps, a, b, pd in st['runs']:
+    s = 0
+    for n, key, steps, a, b, pd, lib in st['runs']:
+        if lib_only and not lib:
+            continue
         if key in tset:
-            d -= n * (pd - 1)
+            s += n * (pd - 1)
         elif frag:
             pieces = frag_cover(key, by_first, 0)
             if pieces:
-                d -= n * (pd - run_dispatches(steps, a, b, pieces))
-    return d
+                s += n * (pd - run_dispatches(steps, a, b, pieces))
+    return s
+
+def score(tag, tab):
+    return stats[tag]['pairs'] - saved(tag, tab)
 
 tags = [t for t, _ in profiles]
+groups = {t: t.split('-', 1)[0] for t in tags}
+trainable = [t for t in tags if groups[t] not in unseen]
 if emit is not None:
     k, out = emit
     with open(out, 'w') as f:
         f.write('# Stitched gadgets for the arm64 guest: the %d runs of gadgets that save the\n' % k)
-        f.write('# most dispatches beyond the fused pairs, by mean share across %d profiles\n' % len(tags))
-        f.write('# (%s). One a line, most valuable first.\n' % ' '.join(tags))
+        f.write('# most dispatches beyond the fused pairs, by mean share across %d profiles\n' % len(trainable))
+        f.write('# (%s). One a line, most valuable first.\n' % ' '.join(trainable))
         f.write('# Written by tools/jitprof-stitch.py --emit; tools/gen-stitch.py builds from it.\n')
-        for key in table(tags, k):
+        for key in table(trainable, k):
             f.write(' '.join(key) + '\n')
     sys.exit(0)
-groups = {t: t.split('-', 1)[0] for t in tags}
 pct = lambda tag, d: 100.0 * (1 - d / stats[tag]['none'])
 
 sizes = {}
@@ -374,15 +436,15 @@ hdr = '%-8s %6s %6s %6s' % ('profile', 'pairs', 'ceil', 'runlen')
 for k in ks:
     hdr += ' | K=%-5d self   loo  cross' % k
 print(hdr)
-full = {k: table(tags, k) for k in ks}
+full = {k: table(trainable, k) for k in ks}
 for tag in tags:
     st = stats[tag]
     # mean run length, weighted by executions
-    tot = sum(n * (b - a) for n, key, steps, a, b, pd in st['runs'])
-    cnt = sum(n for n, key, steps, a, b, pd in st['runs'])
+    tot = sum(n * (b - a) for n, key, steps, a, b, pd, lib in st['runs'])
+    cnt = sum(n for n, key, steps, a, b, pd, lib in st['runs'])
     line = '%-8s %5.1f%% %5.1f%% %6.1f' % (tag, pct(tag, st['pairs']), pct(tag, st['ceil']), tot / max(cnt, 1))
-    others = [t for t in tags if t != tag]
-    cross_train = [t for t in tags if groups[t] != groups[tag]]
+    others = [t for t in trainable if t != tag]
+    cross_train = [t for t in trainable if groups[t] != groups[tag]]
     for k in ks:
         s = pct(tag, score(tag, full[k]))
         l = pct(tag, score(tag, table(others, k)))
@@ -396,6 +458,32 @@ for k in ks:
     print('K=%d: entries %d, mean length %.1f, longest %d%s' % (
         k, len(lens), sum(lens) / max(len(lens), 1), max(lens or [0]),
         ', about %.0f KiB of code' % (b / 1024) if b is not None else ''))
+if libmod:
+    print()
+    print('The C library (%s): libc is the share of the dispatches with no fusion in its' % ', '.join(
+        os.path.basename(p) for p in libc_paths))
+    print('blocks; libceil, of the ceiling\'s saving. Then loo, and loo with the first R entries')
+    print('kept for the runs that save the most in the library (+R): the whole profile\'s')
+    print('share, then the share of the library\'s ceiling each takes; last, how much of what')
+    print('loo saves beyond the pairs is in the library.')
+    hdr = '%-8s %6s %7s' % ('profile', 'libc', 'libceil')
+    for k in ks:
+        cols = ['loo'] + ['+%d' % r for r in reserve]
+        hdr += ' | K=%-4d %s | in libc %s | of loo' % (
+            k, ' '.join('%5s' % c for c in cols), ' '.join('%5s' % c for c in cols))
+    print(hdr)
+    for tag in tags:
+        st = stats[tag]
+        others = [t for t in trainable if t != tag]
+        line = '%-8s %5.1f%% %6.1f%%' % (tag, 100.0 * st['lib_none'] / st['none'],
+                                         100.0 * st['lib_ceil'] / max(st['ceil_saved'], 1))
+        for k in ks:
+            tabs = [table(others, k)] + [table(others, k, r) for r in reserve]
+            line += ' |        %s |         %s | %5.1f%%' % (
+                ' '.join('%5.1f' % pct(tag, score(tag, t)) for t in tabs),
+                ' '.join('%5.1f' % (100.0 * saved(tag, t, True) / max(st['lib_ceil'], 1)) for t in tabs),
+                100.0 * saved(tag, tabs[0], True) / max(saved(tag, tabs[0]), 1))
+        print(line)
 if top:
     print()
     sc = collections.Counter()

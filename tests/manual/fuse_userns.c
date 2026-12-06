@@ -170,8 +170,15 @@ int main(void) {
     if (pipe(log) != 0 || pipe(go) != 0 || pipe(done) != 0)
         return 1;
     logfd = log[1];
+    // Each side closes the ends it does not use, so one that exits early is an
+    // EOF to the other rather than a read that never returns: the parent holding
+    // its own copy of go's write end hung the whole suite when the mounter could
+    // not open /dev/fuse (a root whose /dev/fuse is 0755), instead of skipping.
+    signal(SIGPIPE, SIG_IGN);
     pid_t mounter = fork();
     if (mounter == 0) {
+        close(go[0]);
+        close(done[1]);
         // The init of the new pid namespace: it mounts, and its daemon is 2.
         devfd = open("/dev/fuse", O_RDWR | O_CLOEXEC);
         if (devfd < 0)
@@ -183,8 +190,11 @@ int main(void) {
             _exit(21);
         }
         pid_t d = fork();
-        if (d == 0)
+        if (d == 0) {
+            close(go[1]);
+            close(done[0]);
             daemon_loop();
+        }
         char path[96];
         struct stat st;
         int bad = 0;
@@ -207,6 +217,8 @@ int main(void) {
         _exit(bad ? 1 : 0);
     }
     close(log[1]);
+    close(go[1]);
+    close(done[0]);
     char c;
     int ready = read(go[0], &c, 1) == 1;
     // From outside the pid namespace (the same user and mount namespace).

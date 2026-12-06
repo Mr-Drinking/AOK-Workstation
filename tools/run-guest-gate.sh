@@ -156,6 +156,17 @@ leg_report() {
         grep -E 'error:' "$log" | head -3
         f=1
     fi
+    # The runner exits 0 only when every test passed, and a test that fails
+    # says so in a FAIL line. So a leg that ended non-zero with no FAIL line
+    # never finished: killed, stopped because a test hung, or cut short by a
+    # build failure partway. Its passes are real, but the tests after them never
+    # ran. That was reported as clean: the 571 gate's devuan-amd64 leg hung in
+    # fuse_userns, was killed at 289 tests, and printed "GATE CLEAN".
+    if [ "$f" -eq 0 ] && [ "$rc" != 0 ]; then
+        echo "  $name: DID NOT FINISH (rc=$rc, no FAIL line); the last test it started:"
+        grep -E '^==> ' "$log" | tail -1 | sed 's/^/    /'
+        f=1
+    fi
     echo "  $name  PASS=$p FAIL=$f SKIP=$s  (rc=$rc)"
     [ "$f" -gt 0 ] && grep -E '^[a-z0-9_]+: FAIL' "$log"
     fail_total=$((fail_total + f))

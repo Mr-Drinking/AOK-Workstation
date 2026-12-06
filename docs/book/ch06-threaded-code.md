@@ -666,7 +666,7 @@ That is instruction fusion, and each guest has its own families:
 | guest | families |
 |---|---|
 | i386 | `ADDR`, `MOVMR`, `LEA`, `ALU`, `PUSHPOP`, `JCC8` (8-bit `cmp`/`test` + `jcc`), and one-gadget register-register, shift, `inc`/`dec`, immediate-move, `movzx`, `imul`, scaled-address and `cmp`/`test` + `jcc` forms |
-| arm64 | `BCOND` (compare + branch), `LDST` (load/store RMW), `LDCMP` (load + compare), `RETCACHE`, `VSPEC`/`OSPEC`/`LSPEC` (SIMD, scalar ALU and writeback or register-offset load/store gadgets fed precomputed register offsets), `BTFN`, `PAIR` and `FWD` (below) |
+| arm64 | `BCOND` (compare + branch), `LDST` (load/store RMW), `LDCMP` (load + compare), `RETCACHE`, `VSPEC`/`OSPEC`/`LSPEC` (SIMD, scalar ALU and writeback or register-offset load/store gadgets fed precomputed register offsets), `BTFN`, `PAIR`, `FWD` and `STITCH` (below) |
 | riscv64 | `FOLD` (`lui`/`auipc` + `addi`/load), `JAL` (link write + branch in one), `RETCACHE`, `PAIR` (`ld`/`sd` pairs), `ALU` (`slli` + shift/`add`, `add` + load), `BR` (`li`/`andi` + branch), `BTFN` (backward branches keep the taken path straight-line), `RCACHE` (register-cached runs; off by default), `FUSE2` and `FWD` (below) |
 | amd64 | `INCDEC_REG`, and native-versus-bridge switches for whole families |
 | ppc64le | none yet: since 562, one guest instruction is one gadget |
@@ -689,6 +689,24 @@ result to the second in a host register rather than through the guest
 register file, which is where a dependent pair spent its time. On the M4,
 pairing made the arm64 guest's 7-Zip 8.8% faster and forwarding another
 3.8%.
+
+`STITCH` (571) takes the same idea past two. A stitched gadget is the bodies of
+a whole run of gadgets, one after another, and one dispatch; the runs are again
+measured, from gadget-level profiles of 21 workloads, and the table
+(`jit/guest-arm64/stitch.tab`, turned into `stitch.inc` by `tools/gen-stitch.py`)
+holds 1,071 of them. A block's steps are fused when the block ends: stitched
+runs first, then pairs on whatever is left. The first stitched form read every
+operand from the guest register file and was no faster than pairing without
+forwarding (7-Zip 23.72 s against 23.61 s) — taking out 60% of the remaining
+dispatches bought nothing on a dependency chain that waited on a store and a
+load at every link. What made it pay was forwarding again: a body may take an
+operand from the host register that any of the 15 bodies before it left its
+result in. With that, stitching on top of pairs made the M4's 7-Zip 8.3% faster
+and `md5sum` 24%, and it is on by default; `/proc/ish/arm64_stitch` counts the
+blocks and runs it has made. Faults are tested at the first, a middle, the last
+and the tenth body of a run (`tests/manual/arm64/stitch_run.c`), because a
+fault inside a run must find every body before it committed, exactly as
+between gadgets.
 
 Both sides of every fusion live in the same binary: clearing a bit makes `gen`
 emit the unfused multi-dispatch expansion instead. And the bits are readable and

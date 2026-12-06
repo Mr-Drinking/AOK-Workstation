@@ -228,13 +228,31 @@ cat /proc/ish/arm64_jit_fuse
 # ...
 # pair on
 # fwd on
+# stitch on
 ```
 
-The newest, from 559, are the fused pairs — two adjacent instructions that
+From 559 there are fused pairs — two adjacent instructions that
 commonly go together run as one gadget with one dispatch (`pair` on arm64,
 `fuse2` on riscv64, where `pair` is the older fused load and store pair) — and
 `fwd` on both, which hands a pair's first result to its second half in a host
 register rather than through the guest's register file.
+
+The newest, from 571, is `stitch` on arm64: a run of instructions that
+real programs execute together — the runs come from a table built by profiling
+a set of everyday workloads — runs as one stitched gadget with one dispatch,
+and with `fwd` on each step of the run can take its operand from the step
+before in a host register. It is on by default; on an M4 iPad it made 7-Zip's
+benchmark about 8% faster and `md5sum` about 24% faster. `/proc/ish/arm64_stitch`
+(read-only) counts what it has done since the app started:
+
+```sh
+cat /proc/ish/arm64_stitch
+# entries 1071     runs in the table
+# blocks 733       translated blocks that got at least one stitched run
+# stitched 756     stitched runs placed in those blocks
+# steps 2935       instructions those runs stand in for
+echo stitch=0 > /proc/ish/arm64_jit_fuse      # blocks translated from now on are not stitched
+```
 
 ## The JIT, from the guest
 

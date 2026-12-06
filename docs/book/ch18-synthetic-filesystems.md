@@ -227,7 +227,9 @@ app from 1 GB to 3.9 GB and nothing inside the guest could say where it went.
 the guest with the cache's counters (Chapter 15); `fault_reports`, which
 chooses which guest faults the kernel log reports (Chapter 28); and
 `host_fds`, the host descriptors every guest file, socket and pipe is made of,
-counted by kind against the limit.
+counted by kind against the limit. 571 added `arm64_stitch`, which counts the
+stitched runs Chapter 6 describes: the table's size, then the blocks, runs and
+instructions the translator has stitched since the app started.
 
 Both exist for the same reason, which is worth stating as a design principle. An
 app setting that can only be changed by tapping a switch cannot be scripted, and

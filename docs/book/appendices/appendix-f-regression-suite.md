@@ -4,7 +4,7 @@
 
 # Appendix F. The regression suite, annotated
 
-628 C programs in `tests/manual/`, of which **578 are listed in `fs/aok-tests.manifest`** and therefore reach the device at `/AOK/tests`.
+629 C programs in `tests/manual/`, of which **579 are listed in `fs/aok-tests.manifest`** and therefore reach the device at `/AOK/tests`.
 
 A row with a directory prefix is a per-architecture or accelerator test, kept
 in a subdirectory of `tests/manual/` and registered under that same prefix.
@@ -49,6 +49,7 @@ does not say what it is for.
 | `arm64/simd_elem_moves.c` | yes | SIMD element moves on the arm64 JIT: UMOV, INS (from a GPR and element to element), DUP by element (vector and scalar), the FMOV general<->FP... |
 | `arm64/simd_three_same.c` | yes | AdvSIMD three-same on the arm64 JIT: every op and arrangement that has a specialised gadget (jit/guest-arm64/simd_spec3.S), integer, FP and... |
 | `arm64/smc_stale_block.c` | yes | smc_stale_block.c — stale JIT translation surviving code invalidation. |
+| `arm64/stitch_run.c` | yes | Stitched gadgets on the arm64 JIT (jit/guest-arm64/stitch.inc, stitch.h; the "stitch" bit of /proc/ish/arm64_jit_fuse;... |
 | `arm64/stlr_ldar_publish.c` | yes | stlr_ldar_publish.c — LDAR/STLR cross-thread publication ordering. |
 | `arm64/vector_smoke.c` | yes | arm64 NEON smoke: compare compiler-generated vector instructions against scalar reference loops computed on the same inputs. The scalar side is... |
 | `arm64/vldst_lspec.c` | yes | SIMD/FP single-register loads and stores in their no-writeback forms -- [xn, #imm] and the unscaled [xn, #simm9] -- which the arm64 JIT runs... |

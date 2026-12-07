@@ -183,20 +183,69 @@ the next version.
 
 ## What's New in 1.3.1 (4000 characters)
 
-Drafted 2026-11-29 for 568, **not sent**; show it to the user first. It goes on
-the 1.3.1 version in App Store Connect, beside the three tips that version
-submits. Plain text, as the field shows no Markdown.
+Redrafted 2026-12-07 for 571, which replaces 570 as 1.3.1's build, so it
+covers 568 to 571: everything since 1.3 (567). The 2026-11-29 draft covered 568
+only. **Not sent**; show it to the user first. It goes on the 1.3.1 version in
+App Store Connect, beside the three tips that version submits. Plain text, as
+the field shows no Markdown.
+
+Plain ASCII on purpose. On 2026-12-07 TestFlight's What to Test refused 571's
+first note with "You have one or more errors on this page" and an empty
+bullet, naming nothing. That note had `>` ("Settings > ..."), a quoted
+`echo '{"title":...}'` example, `☰`, `•` bullets and an en dash; which of them
+App Store Connect refused is not known, so this text has none of them.
+
+Left out: the faster arm64 programs and the Wayland keys on a Mac, which need a
+distribution, and 569's refusal of port 62078 in App Store builds. The user
+decides whether that last one belongs here.
 
 ```
-Thank you for trying AOK-Workstation. This update fixes problems found in 1.3:
+Thank you for using AOK-Workstation. New in this update:
 
-• iPhone: the Create Your Account question at first launch now shows its Create button. It is a sheet now, with both buttons always in view.
-• iPad: Suspend and Exit no longer crashes the app after the session is saved.
-• /dev/clipboard returns all of a text with accents, CJK characters or emoji, not just its beginning.
-• A failed filesystem import or export no longer leaks memory.
-• Dragging a Workspace shortcut below the last row puts it at the end.
+- Sound: programs can play and record through /dev/snd, and read the microphone from /dev/mic. iOS asks for permission the first time.
+- Notifications: a program can post an iOS notification by writing one line of JSON to /dev/notification. Notify When Done, in a terminal's menu, sends one when its command finishes.
+- Workspace: new Sound and Notifications applets.
+- Keep Keyboard Hidden, in Settings: in programs that use the mouse, a tap is only a click. A two-finger tap brings the keyboard up.
+- Shift, Option and Control with the arrows, Home, End, Page Up/Down and F1-F12 send what an xterm sends.
+- A swipe scrolls less, man and programs that use the mouse, instead of the terminal's history.
+- LLM Chat: Choose Model lists every model a server offers, with a search, and a Free filter where the server marks free models. A reply is saved while it arrives.
+- Leave a Tip, in Settings, if you would like to support development. A tip unlocks nothing; every feature stays free.
 
-New: Settings > Leave a Tip, if you would like to support development. A tip unlocks nothing; every feature stays free.
+Fixed:
+- Tapping the terminal no longer puts the keyboard away.
+- iPhone: the Create Your Account question at first launch shows its Create button.
+- iPad: Suspend and Exit no longer crashes the app after the session is saved.
+- A crash when the keyboard moved, on iPads with a hardware keyboard, should be gone.
+- A long reply in LLM Chat no longer uses up memory.
+- git add no longer hangs in a folder mounted with mount -t ios.
+- /dev/clipboard returns all of a text with accents, CJK characters or emoji, not just its beginning.
+- A failed filesystem import or export no longer leaks memory.
+- Dragging a Workspace shortcut below the last row puts it at the end.
+
+Sessions suspended by 1.3 won't restore; the app starts fresh.
+```
+
+## TestFlight What to Test, 571 (4000 characters)
+
+Given to the user 2026-12-07 for build 571, after the first version was refused
+(above). Plain ASCII, for the same reason.
+
+```
+Build 571. New since 570:
+
+- Sound: programs can play and record through /dev/snd, and read the microphone from /dev/mic. iOS asks for permission the first time.
+- Notifications: write one line of JSON, with a title and a body, to /dev/notification to post an iOS notification.
+- Workspace: new Sound and Notifications applets, and Notify When Done in a terminal's menu.
+- Keep Keyboard Hidden, in Settings: in programs that use the mouse, a tap is only a click. A two-finger tap brings the keyboard up.
+- Shift, Option and Control with the arrows, Home, End, Page Up/Down and F1-F12 now send what an xterm sends.
+- A swipe scrolls less, man and programs that use the mouse, instead of the terminal's history.
+
+Fixed:
+- Tapping the terminal no longer puts the keyboard away.
+- git add no longer hangs in a folder mounted with mount -t ios.
+- A crash when the keyboard moved, on iPads with a hardware keyboard, should be gone. Please tell us if you still see it.
+
+Sessions saved by 570 won't restore; the app starts fresh.
 ```
 
 ## Support URL
